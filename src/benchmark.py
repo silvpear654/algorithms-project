@@ -1,4 +1,4 @@
-"""실험 1~4를 실행해 results/*.csv로 저장한다.
+"""실험 1~5를 실행해 results/exp*.csv로 저장한다 (--exp all은 1~4, 5는 따로).
 
 사용법:
     python src/benchmark.py --exp all            # 전체 (오래 걸림: 실험 2의 GD가 가장 김)
@@ -30,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 저장소 
 RESULTS = os.path.join(ROOT, "results")                # 결과 폴더
 TOL = 1e-8                                             # 공통 정지 기준
 
-# 실험 설정 (슬라이드 8장과 동일)
+# 실험 설정 (1~4는 중간 슬라이드 8장과 동일, 5는 교차점을 찾으려고 추가)
 FULL = {
     1: dict(n=[10_000], d=[50, 100, 200, 500, 1000, 2000], kappa=[100]),
     2: dict(n=[5_000], d=[200], kappa=[1e1, 1e2, 1e3, 1e4, 1e5]),
@@ -45,7 +45,7 @@ QUICK = {                                              # --quick: 동작 확인�
     4: dict(n=[1_000], d=[50], kappa=[1e2], eta=[0.5, 1.0, 1.9, 2.1]),
     5: dict(n=[2_000], d=[200, 400], kappa=[100]),
 }
-GD_MAX_ITER = {1: 10**6, 2: 3 * 10**6, 3: 10**6, 4: 10**6, 5: 10**6}  # 실험 2는 κ=1e5에서 약 1.8e6번 필요
+GD_MAX_ITER = {1: 10**6, 2: 3 * 10**6, 3: 10**6, 4: 10**6, 5: 10**6}  # 실험 2: 단순 이론 κln(1/ε)이 κ=1e5에서 약 1.8e6번 (실측 최대 657,482번)
 
 
 def call(method, X, y, exp, eta_scale=1.0, mem_run=False):  # 방법별 인자를 맞춰 호출

@@ -17,6 +17,7 @@ lsq-solvers/
 │   ├── benchmark.py   # 실험 1~5 → results/exp*.csv
 │   ├── analyze.py     # 그래프 results/figures/*.png, 요약 results/summary.md
 │   ├── verify_claims.py  # 보고서 5장 보충 확인 → results/verify_claims.txt
+│   ├── weight_error.py   # 가중치 오차 보충 실험 (보고서 4.5절) → results/weight_error.txt
 │   └── sparse_check.py   # 희소 행렬 보조 확인 (scipy) → results/sparse_check.txt
 ├── results/           # 측정 결과 CSV, 실행 로그, 그래프, 요약
 ├── report/            # 최종 보고서 (report.html → build_pdf.sh → report.pdf)
@@ -39,6 +40,7 @@ python src/benchmark.py --exp 5 --seeds 0 1 2   # 확장 실험: d = 2000~8000 (
 python src/benchmark.py --exp 2 --seeds 0   # 실험 하나, 시드 하나만
 python src/analyze.py                       # 그래프 + 요약표 + BLAS 처리량 측정
 python src/verify_claims.py                 # SME 처리량, LAPACK 작업 공간, GD 스펙트럼 계산, 결정성 확인
+python src/weight_error.py                  # 같은 잔차 기준에서 가중치 오차 비교 (약 2분)
 pip install scipy && python src/sparse_check.py   # 희소 행렬 보조 확인
 bash report/build_pdf.sh                    # 보고서 PDF (Google Chrome 필요)
 python slides/make_figures.py               # 슬라이드 5·6장 등고선 그림
@@ -61,11 +63,12 @@ python slides/make_figures.py               # 슬라이드 5·6장 등고선 그
 ## 주요 결과
 
 - CG가 정규방정식을 이기는 실제 교차점은 **d ≈ 4700** (n=10000, κ=100). 연산량 이론(d ≈ 2K ≈ 170)보다 약 28배 뒤 →
-  XᵀX(GEMM, 약 1 TFLOP/s)와 Xᵀ(Xp)(GEMV, 약 20 GFLOP/s)의 처리량 차이 약 50배로 설명된다.
+  XᵀX(GEMM, 약 0.9 TFLOP/s)와 Xᵀ(Xp)(GEMV, 약 18 GFLOP/s)의 처리량 차이 약 50배로 설명되며, LU 처리량까지 넣은 모델은 d ≈ 5000을 준다.
 - 반복 수의 κ 기울기: GD 0.91 (보정 이론 κ ln(1/(εκ))와 86~89% 일치), CG 0.37. κ ≥ 1e4에서 CG는 반올림 오차로 d번을 넘는다 (κ=1e5에서 822번).
 - 정규방정식 추가 메모리는 XᵀX(8d², tracemalloc으로 측정) + LAPACK의 LU 복사본(8d², tracemalloc에 안 잡혀 RSS로 확인) ≈ 16d². 반복법은 O(n + d).
 - 희소 X(밀도 0.5%, κ 150~350)에서는 교차점이 d = 1000~2000으로 앞당겨진다 (`src/sparse_check.py`).
 - GD는 c = 0.5, 1, 1.9에서 수렴, c = 2.1에서 발산 (이론 경계 c = 2).
+- 같은 잔차 1e-8에서도 가중치 오차는 κ=1e5에서 정규방정식 1.1e-11, CG 2.7e-5, GD 2.2e-4 (`src/weight_error.py`).
 
 자세한 내용은 `report/report.pdf`, 전체 수치는 `results/summary.md`.
 
@@ -86,5 +89,6 @@ Python 3.14.4, NumPy 2.4.5 (BLAS: Apple Accelerate, GEMM은 SME 행렬 유닛 �
 
 ## AI 사용 및 출처
 
-- 주제 정리, 수식 유도, 코드 뼈대 작성에 Claude(claude.ai, Claude Code)를 사용했다. 질문과 답변 요약은 최종 보고서에 기록한다.
+- 주제 정리, 수식 유도, 코드 뼈대 작성, 실험 실행과 보고서 초안·최종 점검에 Claude(claude.ai, Claude Code)를 사용했다.
+- 계획서와 최종 보고서 대조, 표기·그림 정리에 Codex를 사용했다. 사용 내역은 보고서 9장에 기록한다.
 - CG 갱신식은 표준 알고리즘(Hestenes–Stiefel)을 따랐고, A = XᵀX를 만들지 않도록 Ap = Xᵀ(Xp)로 계산했다.

@@ -86,7 +86,6 @@ def check_gd():
         eta = 1.0 / power_iter_L(X)                    # GD와 같은 학습률
         # θ₀ = 0이면 r_k = b − Aθ_k, 고유 성분은 c_i (1 − ηλ_i)^k
         rho = 1 - eta * lam
-        k = np.arange(0, 3 * 10**6, dtype=float)
         lo, hi = 0, int(3 * kappa * np.log(1 / eps)) + 10   # 이분 탐색으로 처음 ‖r_k‖ ≤ ε‖b‖ 되는 k
         target = eps * np.linalg.norm(b)
         while lo < hi:
