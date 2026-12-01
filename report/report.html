@@ -55,21 +55,21 @@
   </table>
   <div class="box" style="margin-top:36px; width:75%">
     <b>요약.</b> 같은 최소제곱 문제를 세 방법으로 풀어, 차원 $d$·조건수 $\kappa$·데이터 수 $n$을 바꿔 가며
-    시간·반복 수·추가 메모리·정확도를 쟀다. 반복 수는 이론과 잘 맞았다 (GD는 $\kappa$에 거의 비례, CG는 $\sqrt{\kappa}$보다 완만).
-    반면 <b>시간은 연산량 이론과 크게 어긋났다</b>: 연산량만 보면 $d\approx 170$에서 CG가 정규방정식을 이겨야 하지만,
-    실제 교차점은 $d\approx 4700$이었다. 원인은 행렬곱(GEMM)과 행렬-벡터곱(GEMV)의 처리량 차이(약 50배)와 캐시이며,
-    처리량을 반영한 보정 모델로 교차점을 설명할 수 있었다.
+    시간·반복 수·추가 메모리·최종 상대 잔차를 쟀다. 조건수가 커질수록 GD의 반복 수는 CG보다 빠르게 늘었다.
+    Apple M5에서 밀집 입력($n=10000,\ \kappa=100$)의 <b>시간 교차점은 로그 보간으로 $d\approx4700$</b>이었다.
+    단순 연산량 모델의 $d\approx170$보다 약 28배 큰 값이다. 이 차이는 행렬-행렬 곱(GEMM)과
+    행렬-벡터 곱(GEMV)의 처리량 차이로 설명할 수 있다.
   </div>
 </section>
 
 <!-- ============================================================ 1 -->
 <h2 class="pb">1. 주제와 문제</h2>
 <p>선형회귀는 머신러닝의 가장 기본 문제이고 손실이 2차식이라 이론 분석이 깔끔하다. 같은 문제를
-<b>한 번에 정확히 푸는 직접법</b>(정규방정식)과 <b>조금씩 다가가는 반복법</b>(GD, CG)으로 풀 수 있어서,
+<b>직접법</b>(정규방정식)과 <b>반복법</b>(GD, CG)으로 풀 수 있어서,
 "언제 무엇을 써야 하는가"를 이론과 실측으로 함께 따져 볼 수 있다.</p>
 <div class="box"><b>풀려는 문제.</b> 데이터 $n$개, 특성 $d$개인 최소제곱 선형회귀의 최적 가중치를 구하는 세 방식은
 문제 크기와 조건수에 따라 시간, 반복 횟수, 메모리가 어떻게 달라지는가?</div>
-<p>설정: $X\in\mathbb{R}^{n\times d}$, $y\in\mathbb{R}^n$, $\theta\in\mathbb{R}^d$.</p>
+<p>실험의 $X\in\mathbb{R}^{n\times d}$는 열이 선형 독립이다. $y\in\mathbb{R}^n$, $\theta\in\mathbb{R}^d$로 둔다.</p>
 $$f(\theta)=\frac{1}{2n}\lVert X\theta-y\rVert^2$$
 $$\nabla f(\theta)=\frac{1}{n}X^\top(X\theta-y)$$
 $$H=\frac{1}{n}X^\top X$$
@@ -95,18 +95,20 @@ $$X^\top X\,\theta=X^\top y \;\Rightarrow\; \theta^*=(X^\top X)^{-1}X^\top y$$
 </table>
 
 <h3>② 경사하강법 (GD)</h3>
-$$\theta_{k+1}=\theta_k-\eta\nabla f(\theta_k)$$
-<p>오차 $e_k=\theta_k-\theta^*$에 대해 $\nabla f(\theta_k)=He_k$이므로</p>
-$$e_{k+1}=e_k-\eta He_k$$
-$$e_{k+1}=(I-\eta H)\,e_k$$
-<p>고유방향별로 $|1-\eta\lambda_i|$배씩 줄어든다. 따라서</p>
+<p>$L_H=\lambda_{\max}(H)$로 두고, $\eta_H$를 정규화된 손실 $f$의 학습률로 쓴다.</p>
+$$\theta_{k+1}=\theta_k-\eta_H\nabla f(\theta_k)$$
+<p>오차 $e_k=\theta_k-\theta^*$에 대해 $\nabla f(\theta_k)=He_k$이므로 다음 식을 얻는다.</p>
+$$e_{k+1}=e_k-\eta_H He_k=(I-\eta_H H)e_k$$
+<p>$H$의 고윳값을 $\lambda_i(H)$라고 하면, 각 고유방향의 오차 크기는 $|1-\eta_H\lambda_i(H)|$배가 된다.</p>
 <ul>
-<li>수렴 조건: 모든 $i$에서 $|1-\eta\lambda_i|<1$ ⇔ $0<\eta<2/\lambda_{\max}$</li>
-<li>$\eta=1/L$ ($L=\lambda_{\max}$)이면 가장 느린 방향의 비율 $\rho=1-1/\kappa$</li>
+<li>모든 고유방향에서 수렴하는 조건은 $0<\eta_H<2/L_H$다.</li>
+<li>$\eta_H=1/L_H$이면 가장 느린 방향의 비율은 $\rho=1-1/\kappa$다.</li>
 <li>$\rho^K\le\varepsilon$에서 $K\ln\rho \le \ln\varepsilon$, $\ln\rho\approx-1/\kappa$이므로 $K\approx\kappa\ln(1/\varepsilon)$</li>
 <li>반복 1번: $X\theta$, $X^\top(\cdot)$ 두 번의 행렬-벡터곱 $\approx 4nd$ flop</li>
 </ul>
-<p>구현에서는 $L$을 거듭제곱법 100회로 추정한다 ($d^3$짜리 고윳값 분해를 피하기 위함). 이 시간도 GD 시간에 포함했다.</p>
+<p>구현은 $A=X^\top X=nH$, $b=X^\top y$에서 $\theta_{k+1}=\theta_k-\eta_A(A\theta_k-b)$로 갱신한다.
+$L_A=\lambda_{\max}(A)=nL_H$이고 $A\theta-b=n\nabla f(\theta)$이므로 $\eta_H=n\eta_A$일 때 두 갱신은 같다.
+실험에서는 거듭제곱법 100회로 구한 추정값 $\widehat L_A$를 사용하며, 이 비용도 GD 시간에 포함한다.</p>
 
 <h3>③ 켤레기울기법 (CG)</h3>
 <p>$A=X^\top X$, $b=X^\top y$, $r=b-A\theta$, $p_0=r_0$로 두고</p>
@@ -120,13 +122,14 @@ $\beta_k$는 $p_{k+1}^\top Ap_k=0$ (A-켤레) 조건과 잔차 직교성 $r_{k+1
 방향들이 서로 A-켤레라서 한 번 줄인 방향의 오차를 다시 망가뜨리지 않는다.</p>
 <ul>
 <li>정확한 산술이면 최대 $d$번 만에 정확한 해</li>
-<li>오차 상한: $\lVert e_k\rVert_A\le 2\left(\frac{\sqrt\kappa-1}{\sqrt\kappa+1}\right)^k\lVert e_0\rVert_A$ → $K\approx\frac{\sqrt\kappa}{2}\ln\frac{2}{\varepsilon}$</li>
-<li>$Ap=X^\top(Xp)$로 계산해 $A$를 만들지 않음 → 반복 1번 $\approx 4nd$ flop, 추가 메모리는 벡터 몇 개</li>
+<li>$A$-노름 오차 상한 $\lVert e_k\rVert_A\le 2\left(\frac{\sqrt\kappa-1}{\sqrt\kappa+1}\right)^k\lVert e_0\rVert_A$에서
+상대 $A$-노름 오차를 $\varepsilon$ 이하로 만드는 충분 반복 수는 큰 $\kappa$에서 약 $\frac{\sqrt\kappa}{2}\ln\frac{2}{\varepsilon}$이다.</li>
+<li>$Ap=X^\top(Xp)$로 계산하면 반복당 약 $4nd$ flop이 들고, 길이 $n$인 $Xp$ 임시 벡터와 길이 $d$인 벡터들을 쓴다.</li>
 </ul>
 
 <h3>가설 (중간 제출 때 세운 것)</h3>
 <table>
-<tr><th>상황</th><th class="l">예측</th></tr>
+<tr><th style="width:11%">상황</th><th class="l">예측</th></tr>
 <tr><td>$d$ 작음</td><td class="l">정규방정식이 가장 빠름</td></tr>
 <tr><td>$d$ 큼</td><td class="l">$d^3$, $nd^2$ 항 때문에 반복법이 역전. 교차점 ($n\gg d$): $2nd^2\approx 4ndK$ ⇒ $d\approx 2K$. $\kappa=100$에서 CG $K\approx 84$ (실측) → $d\approx 170$</td></tr>
 <tr><td>$\kappa$ 큼</td><td class="l">GD 반복 수 $\propto\kappa$, CG $\propto\sqrt\kappa$, 정규방정식 불변</td></tr>
@@ -144,11 +147,11 @@ $y=X\theta_{\text{true}}+0.01\cdot\mathcal N(0,1)$.</p>
 
 <h3>측정 기준</h3>
 <table>
-<tr><th>기준</th><th>도구</th><th class="l">비고</th></tr>
+<tr><th style="width:12%">기준</th><th>도구</th><th class="l">비고</th></tr>
 <tr><td>실행 시간</td><td><code>time.perf_counter</code></td><td class="l">데이터 생성 제외. tracemalloc을 끈 상태로 따로 측정</td></tr>
 <tr><td>반복 수</td><td>함수 반환값 $k$</td><td class="l">정규방정식은 1</td></tr>
 <tr><td>추가 메모리</td><td><code>tracemalloc</code> 최대값</td><td class="l">시드 0에서 한 번. 반복법은 최대 메모리가 반복 수와 무관하므로 50회로 잘라 측정. LAPACK 내부 작업 공간은 잡히지 않음 (5.5절)</td></tr>
-<tr><td>정확도</td><td>상대 잔차 $\lVert X^\top y-X^\top X\theta\rVert/\lVert X^\top y\rVert$</td><td class="l">셋 모두 $\le10^{-8}$일 때만 공정한 비교로 봄 (모든 조건에서 만족, 4장 참고)</td></tr>
+<tr><td>해의 품질</td><td>상대 잔차 $\lVert X^\top y-X^\top X\theta\rVert/\lVert X^\top y\rVert$</td><td class="l">시간 비교에 쓰는 해는 모두 $\le10^{-8}$을 만족. 실행 후 잔차를 다시 계산함.</td></tr>
 </table>
 <p><b>공정성:</b> 같은 언어(Python)·같은 기기에서 순차 실행, 시드마다 데이터를 한 번 만들어 세 방법에 똑같이 넣음,
 GD와 CG는 같은 시작점 $\theta_0=0$과 같은 정지 기준. 조건마다 시드 0~4 (확장 실험 5는 0~2)의 평균 ± 표준편차.</p>
@@ -159,15 +162,16 @@ GD와 CG는 같은 시작점 $\theta_0=0$과 같은 정지 기준. 조건마다 
 <tr><td>1. 차원</td><td>$n=10^4,\ \kappa=100$</td><td>$d=50\sim2000$ (6단계)</td><td class="l">시간 교차점, 메모리 $d^2$ 대 $d$</td></tr>
 <tr><td>2. 조건수</td><td>$n=5000,\ d=200$</td><td>$\kappa=10^1\sim10^5$</td><td class="l">반복 수 로그-로그 기울기</td></tr>
 <tr><td>3. 데이터 수</td><td>$d=200,\ \kappa=100$</td><td>$n=10^3\sim10^5$</td><td class="l">시간이 $n$에 선형인지</td></tr>
-<tr><td>4. 학습률</td><td>$n=5000,\ d=200,\ \kappa=10^3$</td><td>$\eta=0.5,1,1.9,2.1\,/L$</td><td class="l">GD 발산 경계 $2/L$</td></tr>
+<tr><td>4. 학습률</td><td>$n=5000,\ d=200,\ \kappa=10^3$</td><td>$\eta_A\widehat L_A\in\{0.5,1,1.9,2.1\}$</td><td class="l">이론 경계 $2/L_A$ 양쪽에서 GD의 수렴·발산 관찰</td></tr>
 <tr><td>5. 확장</td><td>$n=10^4,\ \kappa=100$</td><td>$d=2000\sim8000$</td><td class="l">실험 1 범위에서 교차가 안 나와 추가 (GD 제외)</td></tr>
 </table>
-<p>반복 상한: CG $10d$, GD $10^6$ (실험 2는 $3\times10^6$). 모든 조건에서 상한에 걸리지 않고 정지 기준으로 멈췄다.</p>
+<p>반복 상한은 CG $10d$, GD $10^6$ (실험 2는 $3\times10^6$)이다. 반복법은 상대 잔차 기준으로 종료했다.
+발산을 의도한 실험 4의 $\eta_A=2.1/\widehat L_A$에서는 잔차가 $10^{12}$를 넘었을 때 종료했다.</p>
 
 <!-- ============================================================ 4 -->
 <h2 class="pb">4. 결과</h2>
-<p>모든 조건에서 정규방정식의 상대 잔차는 $2\times10^{-15}\sim6\times10^{-15}$, GD·CG는 $\le 1.0\times10^{-8}$이었다
-(실험 4의 $\eta=2.1/L$ 제외). 즉 아래 시간 비교는 모두 같은 품질 기준을 통과한 결과끼리의 비교다.
+<p>본 실험에서 정규방정식의 상대 잔차는 약 $1.0\times10^{-15}\sim1.2\times10^{-14}$였다.
+시간 비교에 사용한 GD·CG 결과도 모두 상대 잔차 $10^{-8}$ 이하를 만족했다.
 전체 수치는 <code>results/summary.md</code>와 <code>results/exp*.csv</code>에 있다.</p>
 
 <h3>4.1 실험 1·5: 차원 $d$ — 시간 교차점과 메모리</h3>
@@ -183,19 +187,20 @@ GD와 CG는 같은 시작점 $\theta_0=0$과 같은 정지 기준. 조건마다 
 <tr><td>6000*</td><td>1400</td><td>–</td><td>1042 (84)</td><td><b>1.34</b></td><td>288 MB / 0.37 MB</td></tr>
 <tr><td>8000*</td><td>3161</td><td>–</td><td>1364 (84)</td><td><b>2.32</b></td><td>512 MB / 0.47 MB</td></tr>
 </table>
-<p class="small">* 실험 5 (시드 3개). 표준편차는 대부분 평균의 5% 이내이며, 실험 1의 $d=200$만 GD ±35%, CG ±37%로 컸다 (summary.md 참고).</p>
+<p class="small">* 실험 5 (시드 3개). 실험 1의 $d=200$에서 시간 표준편차는 평균 대비 정규방정식 26%, GD 35%, CG 37%였다.
+$d=2000$에서 정규방정식은 18%였다. 전체 변동은 <code>results/summary.md</code>에 있다.</p>
 <figure><img src="../results/figures/exp5_crossover.png" style="width:78%">
 <figcaption>그림 1. $n=10^4,\kappa=100$에서 $d$에 따른 시간 (로그-로그). 점선은 연산량 이론의 교차점 $d\approx170$.</figcaption></figure>
 <ul>
-<li><b>교차점:</b> CG가 정규방정식을 이기는 지점은 로그 보간으로 <b>$d\approx4700$</b>. 연산량 이론($d\approx170$)보다 약 28배 뒤.</li>
-<li><b>GD는 전 구간에서 가장 느렸다.</b> $\kappa=100$에서도 반복이 CG의 약 15배($\approx1250$ 대 $84$)라 교차가 일어날 여지가 없다.</li>
+<li>$d=4000$에서는 정규방정식이, $d=6000$에서는 CG가 빨랐다. 두 점 사이의 시간비를 로그 보간한 <b>교차점은 $d\approx4700$</b>이다.</li>
+<li>세 방법을 모두 실행한 실험 1에서 <b>GD가 가장 느렸다.</b> $d=2000$에서 GD는 평균 1252회, CG는 84회 반복했다.</li>
 <li><b>시간의 $d$ 기울기</b> ($d\ge200$): 정규방정식 1.85 (이론 $nd^2$ → 2), GD 1.27, CG 1.30 (이론 1). CG 반복 수는 $d$와 거의 무관($76\to84$)한데 기울기가 1보다 크다 → 4.3·5.2절.</li>
 <li><b>메모리:</b> 정규방정식의 tracemalloc 값은 정확히 $8d^2$ 바이트($A$ 하나, 기울기 1.98, $d=2000$에서 32.0 MB). LU 복사본까지 합친 실제 추가 메모리는 약 $16d^2$다 (5.5절에서 확인). 반복법은 $d=50$에서도 약 84 KB인데, 이는 $Xp$ (길이 $n=10^4$) 임시 벡터 $8n=80$ KB 때문이다 → 반복법의 추가 메모리는 $O(d)$가 아니라 <b>$O(n+d)$</b>.</li>
 </ul>
 
 <h3>4.2 실험 2: 조건수 $\kappa$ — 반복 수</h3>
 <table>
-<tr><th>$\kappa$</th><th>NE [ms]</th><th>GD 반복</th><th>이론 $\kappa\ln\frac1\varepsilon$</th><th>보정 $\kappa\ln\frac{1}{\varepsilon\kappa}$</th><th>GD [s]</th><th>CG 반복</th><th>이론 $\frac{\sqrt\kappa}{2}\ln\frac2\varepsilon$</th><th>CG [ms]</th></tr>
+<tr><th>$\kappa$</th><th>NE [ms]</th><th>GD 반복</th><th>이론 $\kappa\ln\frac1\varepsilon$</th><th>보정 $\kappa\ln\frac{1}{\varepsilon\kappa}$</th><th>GD [s]</th><th>CG 반복</th><th>$A$-노름 오차 기준<br>$\frac{\sqrt\kappa}{2}\ln\frac2\varepsilon$</th><th>CG [ms]</th></tr>
 <tr><td>$10^1$</td><td>0.60</td><td>140 ± 4</td><td>184</td><td>161</td><td>0.009</td><td>28</td><td>30</td><td>1.0</td></tr>
 <tr><td>$10^2$</td><td>0.59</td><td>1233 ± 57</td><td>1842</td><td>1382</td><td>0.047</td><td>76</td><td>96</td><td>2.8</td></tr>
 <tr><td>$10^3$</td><td>0.60</td><td>10193 ± 627</td><td>18421</td><td>11513</td><td>0.37</td><td>181</td><td>302</td><td>6.6</td></tr>
@@ -203,15 +208,17 @@ GD와 CG는 같은 시작점 $\theta_0=0$과 같은 정지 기준. 조건마다 
 <tr><td>$10^5$</td><td>0.61</td><td>591880 ± 61354</td><td>1842068</td><td>690776</td><td>21.4</td><td><b>822</b></td><td>3022</td><td>29.9</td></tr>
 </table>
 <figure><img src="../results/figures/exp2_kappa.png" style="width:100%">
-<figcaption>그림 2. 왼쪽: 반복 수와 이론선, 회색 점선은 CG의 이론상 최대 반복 수 $d=200$. 오른쪽: 시간.</figcaption></figure>
+<figcaption>그림 2. 왼쪽은 상대 잔차로 측정한 반복 수와 이론선이다. CG의 초록 점선은 $A$-노름 오차 기준,
+회색 점선은 정확한 산술에서의 최대 반복 수 $d=200$을 나타낸다. 오른쪽은 실행 시간이다.</figcaption></figure>
 <ul>
 <li><b>정규방정식:</b> 시간 0.60 ms로 $\kappa$와 무관, 잔차도 $10^{-15}$ 수준으로 유지 (예측대로).</li>
 <li><b>GD:</b> 로그-로그 기울기 <b>0.907</b> (예측 1). 반복 수는 단순 이론 $\kappa\ln(1/\varepsilon)$의 32~76%였고, 보정식 $\kappa\ln\frac{1}{\varepsilon\kappa}$과는 86~89%로 잘 맞았다 (5.3절).</li>
-<li><b>CG:</b> 기울기 <b>0.37</b> (예측 0.5; $\kappa\le10^2$ 구간만 보면 0.44). 반복 수가 이론 상한보다 훨씬 적었다. 그런데 $\kappa\ge10^4$에서는 <b>이론상 최대치 $d=200$을 넘어</b> $\kappa=10^5$에서 822번 돌았다 (5.4절).</li>
+<li><b>CG:</b> 측정한 로그-로그 기울기는 <b>0.367</b>이었다. $\kappa\ge10^4$에서는 정확한 산술의 상한인 $d=200$을 넘어
+$\kappa=10^5$에서 평균 822회 반복했다 (5.4절).</li>
 <li>시간 차이: $\kappa=10^5$에서 GD 21.4 s, CG 30 ms, 정규방정식 0.6 ms. GD/CG 반복 비율은 5번 → 720번으로 커졌다.</li>
 </ul>
 
-<h3>4.3 실험 3: 데이터 수 $n$</h3>
+<h3 class="pb">4.3 실험 3: 데이터 수 $n$</h3>
 <table>
 <tr><th>$n$</th><th>NE [ms]</th><th>GD [ms]</th><th>CG [ms]</th><th>반복 1번 [µs] GD / CG</th><th>$X$ 크기</th></tr>
 <tr><td>1,000</td><td>0.22</td><td>14</td><td>0.87</td><td>11 / 11</td><td>1.6 MB</td></tr>
@@ -223,52 +230,61 @@ GD와 CG는 같은 시작점 $\theta_0=0$과 같은 정지 기준. 조건마다 
 <figure><img src="../results/figures/exp3_n.png" style="width:62%">
 <figcaption>그림 3. $d=200,\kappa=100$에서 $n$에 따른 시간.</figcaption></figure>
 <ul>
-<li>반복 수는 $n$과 무관 (GD ≈ 1260, CG = 76) — 반복 수는 $\kappa$만의 함수라는 이론과 일치.</li>
+<li>$d$와 조건수·고윳값 분포를 고정한 이 실험에서 평균 반복 수는 $n$을 늘려도 비슷했다 (GD 약 1260회, CG 약 76회).</li>
 <li>정규방정식 시간의 $n$ 기울기 0.91 (큰 $n$에서 0.97) → <b>$n$에 선형</b> (예측대로).</li>
 <li>GD·CG는 기울기 1.35~1.47로 선형보다 가팔랐다. 반복 1번 시간이 $n=10^4\to3\times10^4$에서 3배가 아니라 <b>약 8~9배</b> 뛰었고, 그 뒤 $3\times10^4\to10^5$에서는 다시 약 3.3배(선형)로 돌아왔다. $X$가 약 16 MB를 넘는 순간 캐시에서 메인 메모리로 밀려나는 "캐시 절벽"으로 해석된다 (5.2절).</li>
 </ul>
 
 <h3>4.4 실험 4: GD 학습률과 발산 경계</h3>
 <table>
-<tr><th>$\eta$</th><th>반복 수</th><th>시간 [ms]</th><th>최종 상대 잔차</th><th>이론 $\max_i|1-\eta\lambda_i|$</th></tr>
-<tr><td>$0.5/L$</td><td>20391 ± 1254</td><td>728</td><td>$1.0\times10^{-8}$</td><td>0.9995</td></tr>
-<tr><td>$1.0/L$</td><td>10193 ± 627</td><td>365</td><td>$1.0\times10^{-8}$</td><td>0.9990</td></tr>
-<tr><td>$1.9/L$</td><td>5363 ± 330</td><td>194</td><td>$1.0\times10^{-8}$</td><td>0.9981</td></tr>
-<tr><td>$2.1/L$</td><td>308 ± 8 (발산 감지)</td><td>15</td><td>$1.1\times10^{12}$</td><td><b>1.1</b></td></tr>
+<tr><th>학습률 배율 $c$</th><th>반복 수</th><th>시간 [ms]</th><th>최종 상대 잔차</th><th>이론 $\max_i|1-c\lambda_i(A)/L_A|$</th></tr>
+<tr><td>0.5</td><td>20391 ± 1254</td><td>728</td><td>$1.0\times10^{-8}$</td><td>0.9995</td></tr>
+<tr><td>1.0</td><td>10193 ± 627</td><td>365</td><td>$1.0\times10^{-8}$</td><td>0.9990</td></tr>
+<tr><td>1.9</td><td>5363 ± 330</td><td>194</td><td>$1.0\times10^{-8}$</td><td>0.9981</td></tr>
+<tr><td>2.1</td><td>308 ± 8 (발산 감지)</td><td>15</td><td>$1.1\times10^{12}$</td><td><b>1.1</b></td></tr>
 </table>
+<p class="small">실험은 $\eta_A=c/\widehat L_A$로 실행했다. 이론 열은 정확한 $L_A$로 계산한 증폭률이다.</p>
 <figure><img src="../results/figures/exp4_convergence.png" style="width:100%">
-<figcaption>그림 4. 시드 0에서 반복별 상대 잔차. 왼쪽: GD 학습률별, 오른쪽: CG ($d=200$ 표시).</figcaption></figure>
+<figcaption>그림 4. 시드 0의 반복별 상대 잔차. 왼쪽은 GD의 학습률별 결과이며, 가로축은 반복 번호 $k$에 1을 더한 값의 로그 눈금이다.
+오른쪽은 실험 2 조건의 CG이며, 세로 점선은 $d=200$, 가로 파선은 양쪽 모두 정지 기준 $10^{-8}$을 나타낸다.</figcaption></figure>
 <ul>
-<li>$\eta<2/L$인 세 경우는 모두 수렴, $2.1/L$은 발산 → <b>경계 $2/L$ 확인</b>.</li>
-<li>반복 수는 $\eta$에 거의 반비례: $0.5/L$은 $1/L$의 2.00배, $1.9/L$은 $1/L$의 0.526배 ($1/1.9=0.526$). 느린 방향의 비율이 $1-\eta\lambda_{\min}$이고 $\ln(1-\eta\lambda_{\min})\approx-\eta\lambda_{\min}$이기 때문이다.</li>
-<li>발산 속도도 이론대로였다. 가장 빠른 방향이 매번 $|1-2.1|=1.1$배로 커지므로, 잔차가 1에서 $10^{12}$이 되는 데 $\ln10^{12}/\ln1.1\approx290$번이 필요한데, 실측은 308번이었다.</li>
+<li>$c=0.5,1,1.9$는 수렴했고 $c=2.1$은 발산했다. 관찰 결과는 이론 경계 $2/L_A$ 양쪽에서의 예측과 일치했다.</li>
+<li>$c=0.5$의 반복 수는 $c=1$의 약 2배였고, $c=1.9$에서는 약 0.526배였다.
+느린 방향의 $\ln(1-\eta_A\lambda_{\min}(A))$이 $-\eta_A\lambda_{\min}(A)$에 가까워 반복 수가 학습률에 거의 반비례했다.</li>
+<li>$c=2.1$일 때 최대 고윳값 방향은 이론상 매번 1.1배 커진다. 그 방향의 초기 상대 잔차가 1이라면 $10^{12}$까지
+약 290회가 걸린다. 실험에서는 전체 초기 잔차 중 해당 방향의 성분만 증폭되므로 발산 감지까지 평균 308회가 걸렸다.</li>
 </ul>
+<figure>
+<img src="solver_check.png" style="width:96%" alt="python3 src/methods.py로 실행한 정규방정식, GD와 CG의 잔차와 기준해 대비 상대 오차">
+<figcaption>실행 화면. 시드 0의 예제에서 세 방법의 상대 잔차(<code>rel_res</code>)와 SVD 기준해 대비 가중치 상대 오차를 확인했다.</figcaption>
+</figure>
 
 <!-- ============================================================ 5 -->
-<h2 class="pb">5. 이론과 실측의 어긋남 해석</h2>
-<h3>5.1 교차점이 28배 뒤로 밀린 이유: flop은 시간이 아니다</h3>
-<p>연산량 이론은 "flop 하나의 비용이 어디서나 같다"고 가정한다. 그러나 정규방정식의 핵심인 $X^\top X$는 <b>행렬-행렬 곱(GEMM)</b>이고,
+<h2>5. 이론과 실측의 어긋남 해석</h2>
+<h3>5.1 연산 종류에 따른 처리량과 시간 교차점</h3>
+<p>단순 연산량 모델은 모든 flop에 같은 실행 시간을 적용한다. 정규방정식의 핵심인 $X^\top X$는 <b>행렬-행렬 곱(GEMM)</b>이고,
 반복법의 $X^\top(Xp)$는 <b>행렬-벡터 곱(GEMV)</b>이다. 두 연산을 같은 기기에서 직접 재 보았다 (<code>src/analyze.py</code>).</p>
 <div style="display:flex; gap:14px; align-items:center">
 <div style="flex:1">
 <table>
 <tr><th>$d$ ($n=10^4$)</th><th>GEMM GFLOP/s</th><th>GEMV GFLOP/s</th><th>비율</th></tr>
-<tr><td>50</td><td>471</td><td>56</td><td>8×</td></tr>
-<tr><td>200</td><td>703</td><td>45</td><td>16×</td></tr>
-<tr><td>500</td><td>951</td><td>20</td><td>47×</td></tr>
-<tr><td>1000</td><td>1039</td><td>20</td><td>52×</td></tr>
-<tr><td>2000</td><td>973</td><td>21</td><td>47×</td></tr>
+<tr><td>50</td><td>299</td><td>58.5</td><td>5×</td></tr>
+<tr><td>100</td><td>446</td><td>64.1</td><td>7×</td></tr>
+<tr><td>200</td><td>682</td><td>19.4</td><td>35×</td></tr>
+<tr><td>500</td><td>878</td><td>17.0</td><td>52×</td></tr>
+<tr><td>1000</td><td>913</td><td>17.5</td><td>52×</td></tr>
+<tr><td>2000</td><td>910</td><td>18.5</td><td>49×</td></tr>
 </table></div>
 <div style="flex:1"><figure style="margin:0"><img src="../results/figures/blas_throughput.png">
-<figcaption>그림 5. BLAS 처리량 (같은 flop 기준).</figcaption></figure></div>
+<figcaption>그림 5. BLAS 처리량. 표와 그래프는 11월 26일 실행에서 측정해 <code>results/summary.md</code>에 기록한 값이다. 처리량은 실행마다 달라져, 다시 실행했을 때 $d=50$의 GEMM은 299→317, GEMV는 58.5→49.2 GFLOP/s였다. $d\ge500$의 비율은 재실행에서 44~47배로 같은 수준이었다.</figcaption></figure></div>
 </div>
-<p>GEMM은 $X$의 한 원소를 캐시에 올려 $d$번 재사용하므로 연산 장치를 거의 다 쓰고(약 1 TFLOP/s),
-GEMV는 원소 하나를 읽고 곱셈 1번만 하므로 <b>메모리 대역폭</b>에 묶인다. 같은 flop이 약 50배 비싸다.</p>
-<p><b>GEMM이 1 TFLOP/s나 나오는 이유 (확인):</b> BLAS 스레드를 1개로 제한해도(<code>VECLIB_MAXIMUM_THREADS=1</code>) $X^\top X$ ($n=10^4, d=1000$)가
+<p>GEMM은 블록 안에서 $X$의 원소를 재사용할 수 있고, GEMV는 읽은 원소당 누적할 연산이 적어 <b>메모리 대역폭</b>의 영향을 더 크게 받는다.
+표의 $d\ge500$에서 GEMM의 처리량은 GEMV의 약 50배였다.</p>
+<p>BLAS 스레드를 1개로 설정해도(<code>VECLIB_MAXIMUM_THREADS=1</code>) $X^\top X$ ($n=10^4, d=1000$)가
 <b>802 GFLOP/s</b>였다 (4개 968, 10개 1033). 일반 벡터 연산(NEON)으로는 코어 하나가 FP64 기준 사이클당 최대 16 flop
 (128비트 FMA 파이프 4개 × double 2개 × 2 flop)이라, 클럭을 5 GHz로 넉넉히 잡아도 80 GFLOP/s를 넘을 수 없다.
-10배 이상 차이 나므로 Accelerate는 GEMM에 칩의 <b>행렬 전용 유닛(ARM SME)</b>을 쓰고 있다. 이 칩이 SME와 FP64 행렬 연산을 지원한다는 것도
-<code>sysctl hw.optional.arm.FEAT_SME_F64F64 = 1</code>로 확인했다 (<code>src/verify_claims.py</code>). 반면 GEMV는 행렬 유닛을 써도 메모리 읽기가 병목이라 이득이 없다.</p>
+이 차이는 <b>행렬 전용 유닛(ARM SME)</b>의 사용 가능성을 뒷받침한다. <code>sysctl hw.optional.arm.FEAT_SME_F64F64 = 1</code>로
+이 기기의 FP64 SME 지원을 확인했다 (<code>src/verify_claims.py</code>).</p>
 <p>
 이 처리량 $G$를 넣어 모델을 보정하면</p>
 $$T_{\text{NE}}\approx\frac{2nd^2}{G_{\text{GEMM}}}+\frac{\tfrac23d^3}{G_{\text{LU}}}$$
@@ -277,40 +293,39 @@ $$T_{\text{CG}}\approx K\cdot\frac{4nd}{G_{\text{GEMV}}}$$
 $$\frac{2nd^2}{G_{\text{GEMM}}}=\frac{4ndK}{G_{\text{GEMV}}}$$
 $$d=2K\cdot\frac{G_{\text{GEMM}}}{G_{\text{GEMV}}}$$
 $$d\approx2\times84\times50\approx8400$$
-<p>LU 항($\tfrac23d^3$)은 정규방정식 쪽 시간을 늘려 교차점을 앞당기므로 실제 교차점은 이보다 앞에 온다 — 실측 4700과 같은 자릿수다.
-보정 모델로 $d=6000$을 검산하면 CG는 $84\times4\times10^4\times6000/(20\times10^9)\approx1.0$ s (실측 1.04 s)로 거의 정확했다.
-<b>결론: 점근 복잡도는 "어느 쪽이 결국 이기나"를 알려 주지만, "어디서 이기나"는 연산 종류별 하드웨어 효율이 정한다.</b>
-중간 제출 때 "BLAS 때문에 교차점이 뒤로 밀릴 것"이라고 예상했는데, 방향은 맞았고 크기(약 28배)는 예상보다 훨씬 컸다.</p>
+<p>이 모델에서 LU 항을 넣으면 정규방정식의 시간이 늘어 교차점이 앞당겨진다.
+$d=2000$에서 잰 GEMV 처리량을 $d=6000$에 적용하면 CG의 계산값은 $84\times4\times10^4\times6000/(18.5\times10^9)\approx1.09$ s다.
+$d=6000$에서 측정한 CG 평균은 약 1.04 s였다.
+교차점을 모형으로 정량 예측하려면 $G_{\mathrm{LU}}$와 대형 행렬에서의 각 연산 처리량을 별도로 측정해야 한다.
+현재 측정은 처리량 차이가 단순 연산량 모델보다 교차점이 늦어진 이유를 뒷받침한다.</p>
 
 <h3>5.2 반복법 시간이 $n$, $d$에 선형보다 빨리 늘어난 이유: 캐시 절벽</h3>
-<p>반복 1번은 $X$ 전체를 두 번 읽는다. 실험 3에서 반복 1번 시간을 읽은 바이트 수로 나누면</p>
+<p>실험 3의 GD에서 한 반복이 $X$ 전체를 두 번 읽는다고 두고, $2\operatorname{size}(X)$를 반복당 평균 시간으로 나누어 유효 처리량을 계산했다.</p>
 <ul>
 <li>$n=10^4$ ($X$=16 MB): $2\times16\text{ MB}/143\,\mu s\approx224$ GB/s</li>
 <li>$n=3\times10^4$ ($X$=48 MB): $2\times48\text{ MB}/1314\,\mu s\approx73$ GB/s</li>
 <li>$n=10^5$ ($X$=160 MB): $2\times160\text{ MB}/4357\,\mu s\approx73$ GB/s</li>
 </ul>
-<p>16 MB까지는 칩 안의 캐시에서 읽고, 그 위로는 메인 메모리 대역폭(약 73 GB/s로 일정)에 묶인다.
-<b>캐시 크기 확인:</b> <code>sysctl hw.perflevel0.l2cachesize</code> = 16,777,216 바이트, 즉 성능 코어 4개가 공유하는 <b>L2 캐시가 정확히 16 MiB</b>다
-(효율 코어 6개의 L2는 6 MiB). $n=10^4, d=200$의 $X$는 $8\times10^4\times200=16{,}000{,}000$ 바이트로 L2에 딱 들어가고, $n=3\times10^4$의 48 MB는 들어가지 않는다.
-절벽이 생긴 위치가 L2 크기와 정확히 맞는다.
-그래서 문제 크기가 이 경계를 지나는 구간에서만 기울기가 1보다 커지고, 경계를 지나면 다시 선형이 된다.
-실험 1에서 $d$ 기울기가 1.3이었던 것도 같은 이유다 ($d=200$에서 16 MB, $d=500$에서 40 MB).
-정규방정식(GEMM)은 블록 단위로 캐시를 재사용하므로 이 절벽을 거의 겪지 않는다 ($n$ 기울기 0.97).</p>
+<p><code>sysctl hw.perflevel0.l2cachesize</code>로 확인한 성능 코어의 L2 캐시는 16 MiB(16,777,216바이트)다.
+처리량이 크게 떨어진 두 관측점의 $X$ 크기(16 MB, 48 MB) 사이에 이 용량이 있다. 큰 두 입력에서 유효 처리량이 약 73 GB/s로 비슷한 점까지 보면,
+캐시 재사용이 줄고 메모리 대역폭의 영향이 커졌다는 해석과 일치한다. 실험 1에서도 $d=200$에서 $500$으로 늘리면 $X$가 16 MB에서 40 MB로 커진다.
+정규방정식은 블록 단위로 데이터를 재사용하는 GEMM을 써서 큰 $n$에서 시간 기울기가 0.97이었다.</p>
 
 <h3>5.3 GD 반복 수가 이론보다 적고 기울기가 1보다 작은 이유: 정지 기준</h3>
 <p>이론 $K\approx\kappa\ln(1/\varepsilon)$는 <b>오차</b> $e$를 $\varepsilon$배로 줄이는 반복 수다. 그런데 실험의 정지 기준은 <b>잔차</b> $r=b-A\theta=-Ae$로 쟀다.
 고유방향 $i$의 성분으로 쓰면</p>
-$$r_i^{(k)}=\lambda_i(1-\eta\lambda_i)^k\,e_i^{(0)}$$
+$$r_i^{(k)}=-\lambda_i(A)\bigl(1-\eta_A\lambda_i(A)\bigr)^k\,e_i^{(0)}$$
 <p>가장 느린 방향($\lambda_{\min}=1$)의 잔차는 $\lambda_{\min}$이 곱해져 처음부터 작고, 분모 $\lVert b\rVert$는 큰 고윳값($\approx\kappa$) 성분이 지배한다.
-즉 상대 잔차 기준 $\varepsilon$는 오차 기준으로 대략 $\varepsilon\kappa$와 같다. $\eta=1/L$이면 느린 방향의 비율이 $1-1/\kappa$이므로</p>
+느린 성분 하나가 초기 잔차 노름의 약 $1/\kappa$를 차지한다고 근사하면, 이 성분을 약 $\varepsilon\kappa$배로 줄였을 때 정지 기준에 도달한다.
+$\eta_A=1/L_A$이면 느린 방향의 비율은 $1-1/\kappa$다.</p>
 $$\left(1-\tfrac1\kappa\right)^K\approx\varepsilon\kappa$$
 $$K\approx\kappa\ln\frac{1}{\varepsilon\kappa}$$
-<p>이 보정식은 실측의 86~89%로 다섯 $\kappa$ 모두에서 일관되게 맞았다. 로그-로그 기울기도 설명된다:</p>
+<p>다섯 $\kappa$에서 평균 실측 반복 수는 보정식 예측의 86~89%였다. 이 식으로 로그-로그 기울기도 구할 수 있다.</p>
 $$\frac{d\ln K}{d\ln\kappa}=1-\frac{1}{\ln\frac{1}{\varepsilon\kappa}}$$
 <p>$\kappa=10^3$ 근처에서 $1-1/11.5\approx0.91$로, 실측 기울기 0.907과 일치한다.</p>
-<p><b>남은 6~11% 차이 확인:</b> $X^\top X$를 고윳값 분해해 $\lVert r_k\rVert=\lVert\sum_i c_i(1-\eta\lambda_i)^k q_i\rVert$ ($c_i$: $b$의 고유 성분)를 직접 계산하면,
-처음으로 $\le\varepsilon\lVert b\rVert$가 되는 $k$가 실측 반복 수와 <b>정확히 같다</b> (시드 0, $\kappa=10^1\sim10^4$에서 145, 1295, 10850, 87038 모두 일치).
-즉 차이는 반올림 오차가 아니라 보정식의 근사에서 온다. 보정식은 "느린 성분이 $\lVert b\rVert/\kappa$ 하나"라고 가정했는데, 실제로는 서로 반대 방향인 두 효과가 있다.</p>
+<p>$A=X^\top X$를 고윳값 분해해 $\lVert r_k\rVert=\lVert\sum_i c_i(1-\eta_A\lambda_i(A))^k q_i\rVert$ ($c_i$: $b$의 고유 성분)를 계산했다.
+시드 0에서 $\kappa=10^1\sim10^4$의 정지 시점은 실측과 일치했다(145, 1295, 10850, 87038회). 코드가 초기 잔차 검사부터 1로 세므로
+실측 반복 수는 처음에 기준을 만족한 $k$에 1을 더한 값이다. 보정식의 차이에는 다음 두 효과가 관여한다.</p>
 <table>
 <tr><th>$\kappa$</th><th>정확 계산 (= 실측)</th><th>가장 느린 성분 1개만</th><th>느린 성분 10개</th><th>보정식</th><th>$\lVert b\rVert/(\kappa\,|c_{\min}|)$</th></tr>
 <tr><td>$10^1$</td><td>145</td><td>130</td><td>145</td><td>161</td><td>12.9</td></tr>
@@ -320,17 +335,18 @@ $$\frac{d\ln K}{d\ln\kappa}=1-\frac{1}{\ln\frac{1}{\varepsilon\kappa}}$$
 </table>
 <ul>
 <li><b>줄이는 쪽:</b> 실제 $\lVert b\rVert$는 $\kappa\,|c_{\min}|$보다 6~13배 크다 (이번 시드에서 $|\theta^*_{\min}|=0.49$로 작았고, $\lVert b\rVert$에는 큰 고윳값 성분이 여러 개 더해짐). 기준이 그만큼 느슨해져 $K$가 $\kappa\ln(6\sim13)$만큼 줄어든다 → 성분 1개만 쓴 열.</li>
-<li><b>늘리는 쪽:</b> 고윳값을 로그 간격으로 놓았기 때문에 $\lambda_{\min}=1$ 근처에 1.012, 1.023, …처럼 거의 같은 속도로 줄어드는 성분이 여럿 있다. 가장 느린 <b>10개</b>만 넣어도 정확 계산과 같아진다.</li>
+<li><b>늘리는 쪽:</b> 고윳값을 로그 간격으로 놓았기 때문에 $\lambda_{\min}=1$ 근처에 거의 같은 속도로 줄어드는 성분이 여럿 있다.
+가장 느린 10개를 넣으면 전체 성분 계산과 같거나 2회 이내로 차이 난다.</li>
 </ul>
-<p>두 효과를 합친 결과가 보정식보다 6~11% 적은 실측값이다 (<code>src/verify_claims.py gd</code>).</p>
+<p>이 시드에서 보정식은 실측보다 약 6~11% 많은 반복 수를 예측했다 (<code>src/verify_claims.py gd</code>).</p>
 
-<h3>5.4 CG: 상한보다 훨씬 빠르지만, $d$번을 넘기도 한다</h3>
+<h3>5.4 CG의 수렴 기준과 부동소수점에서의 반복 수</h3>
 <ul>
-<li><b>상한보다 빠른 이유:</b> $\frac{\sqrt\kappa}{2}\ln\frac2\varepsilon$는 고윳값 분포를 모를 때의 최악 상한(체비쇼프 다항식 근사)이다.
-CG는 실제 고윳값 분포에 맞는 다항식을 고르므로 보통 이보다 빠르고, 5.3절과 같은 이유로 잔차 기준이 오차 기준보다 느슨한 것도 반복 수를 줄인다. 그래서 기울기도 0.5보다 작았다 (0.37).</li>
+<li><b>이론선의 의미.</b> $\frac{\sqrt\kappa}{2}\ln\frac2\varepsilon$는 정확한 산술에서 상대 $A$-노름 오차에 대한 충분 반복 수의 근사식이다.
+4.2절의 실측은 상대 잔차를 기준으로 하고, 실제 고윳값 분포와 초기 잔차 성분의 영향도 받는다. 측정 기울기 0.367은 이번 입력에서의 결과다.</li>
 <li><b>$d$번을 넘은 이유:</b> "최대 $d$번"은 정확한 산술에서만 성립한다. 부동소수점에서는 $p_i^\top Ap_j=0$이 점점 깨져(켤레성 손실) 이미 줄인 방향을 다시 고쳐야 한다.
-$\kappa=10^4, 10^5$에서 401번, 822번으로 $d=200$의 2~4배를 썼다. 그림 4 오른쪽에서도 $d=200$을 지나서도 잔차가 계속 줄어드는 모습이 보인다.
-반복 상한을 $d$로 두었다면 $\kappa\ge10^4$에서 수렴하지 못했을 것이다 — 상한을 $10d$로 잡은 것이 결과적으로 필요했다.</li>
+$\kappa=10^4, 10^5$에서 평균 401회, 822회를 기록했다 (4.2절 표). 그림 4 오른쪽의 $\kappa=10^4$ 곡선은 $d=200$을 지난 뒤에도
+정지 기준 $10^{-8}$까지 반복한다. 반복 상한을 $10d$로 잡아 이 구간의 수렴을 관찰할 수 있었다.</li>
 <li>중간 제출 때 "$\kappa\ge10^3$이면 CG가 $d$번 상한에 먼저 걸려 기울기가 꺾일 수 있다"고 예상했는데, 실제로는 상한에 걸리지 않고 반올림 때문에 오히려 그 위로 계속 갔다.</li>
 </ul>
 
@@ -360,29 +376,37 @@ $n=20000$, 원소의 0.5%만 0이 아닌 무작위 $X$를 만들고, 본 실험�
 단, $\kappa$를 본 실험처럼 정확히 맞추지는 못했고 시드도 1개뿐이라 보조 확인으로만 쓴다.</p>
 
 <!-- ============================================================ 6 -->
-<h2>6. 장단점과 결론</h2>
+<h2 class="pb">6. 장단점과 결론</h2>
+<p>시간 비교는 Apple M5와 Accelerate에서 $n=10000,\ \kappa=100$으로 고정한 밀집 실험 1·5를 기준으로 한다.</p>
 <table>
 <tr><th></th><th>정규방정식</th><th>GD</th><th>CG</th></tr>
-<tr><td class="l">시간 (이 기기)</td><td>$d\lesssim4700$에서 가장 빠름</td><td>전 구간 가장 느림</td><td>$d\gtrsim4700$에서 가장 빠름</td></tr>
-<tr><td class="l">$\kappa$ 민감도</td><td>없음</td><td>반복 $\propto\kappa^{0.9}$</td><td>반복 $\propto\kappa^{0.4}$</td></tr>
+<tr><td class="l">시간</td><td>측정한 $d\le4000$에서 CG보다 빠름</td><td>세 방법을 비교한 $d\le2000$에서 가장 느림</td><td>측정한 $d\ge6000$에서 정규방정식보다 빠름</td></tr>
+<tr><td class="l">조건수의 영향 (실험 2)</td><td>시간 변화가 작음</td><td>반복 수의 로그-로그 기울기 0.907</td><td>반복 수의 로그-로그 기울기 0.367</td></tr>
 <tr><td class="l">추가 메모리</td><td>약 $16d^2$ ($A$ + LU 복사본, $d=8000$에서 약 1 GB)</td><td>$O(n+d)$</td><td>$O(n+d)$</td></tr>
-<tr><td class="l">정확도</td><td>잔차 $10^{-15}$</td><td>정지 기준까지 ($10^{-8}$)</td><td>정지 기준까지 ($10^{-8}$)</td></tr>
-<tr><td class="l">조정할 값</td><td>없음</td><td>학습률 ($L$ 추정 필요, $2/L$ 넘으면 발산)</td><td>없음 (반복 상한만)</td></tr>
+<tr><td class="l">최종 상대 잔차</td><td>약 $10^{-15}\sim10^{-14}$</td><td>수렴 조건에서 $\le10^{-8}$</td><td>$\le10^{-8}$</td></tr>
+<tr><td class="l">조정할 값</td><td>없음</td><td>학습률, 잔차 허용오차, 반복 상한</td><td>잔차 허용오차, 반복 상한</td></tr>
 </table>
-<p><b>본인 판단:</b></p>
+<p><b>방법 선택</b></p>
 <ul>
-<li><b>$d$가 수천 이하이고 $X^\top X$가 메모리에 들어가면 정규방정식이 정답이다.</b> 조건수와 무관하고 조정할 값도 없다.
-이론상 $O(d^3)$라 불리해 보이지만, 그 연산이 하드웨어가 가장 잘하는 GEMM이라는 점이 결정적이었다.</li>
-<li><b>$d$가 매우 크거나 $d^2$ 메모리를 감당할 수 없을 때, 또는 $X$가 희소할 때 CG.</b> 희소 행렬에서는 교차점이 $d\approx1000\sim2000$으로 앞당겨지는 것을 확인했다 (5.6절).</li>
-<li><b>GD는 이 문제에서 이점이 없다.</b> CG와 반복 1번 비용이 같고 메모리도 같은데 반복 수가 15~720배 많다.
-GD가 의미 있는 곳은 데이터를 한 번에 볼 수 없는 경우(확률적 경사하강법, 미니배치)나 손실이 2차식이 아닌 경우다.</li>
-<li>정규방정식의 약점인 "조건수 제곱" 문제($X$의 조건수가 $\sqrt\kappa$인데 $X^\top X$를 만들면 $\kappa$가 됨)는 이번 범위($\kappa\le10^5$, 상대 오차 $\approx\kappa\cdot10^{-16}$)에서는 드러나지 않았다.</li>
+<li><b>정규방정식은 $X^\top X$를 저장할 수 있고 조건수가 충분히 작을 때 고려할 직접법이다.</b>
+밀집 실험의 $d=4000$에서 정규방정식은 575 ms, CG는 693 ms였다. 정규행렬을 만드는 GEMM의 높은 처리량이 이 결과에 기여했다.</li>
+<li><b>차원이 크거나 $O(d^2)$ 메모리가 부담되면 CG를 고려할 수 있다.</b> 밀집 실험의 $d=6000$에서는 CG가 더 빨랐고,
+별도의 희소 입력에서는 $d=1000$과 $2000$ 사이에서 두 방법의 시간 순서가 바뀌었다 (5.6절).</li>
+<li><b>이번 비교에서는 GD가 CG보다 많은 반복을 썼다.</b> 실험 2에서 평균 반복 수의 비는 조건수에 따라 약 5~720배였다.
+데이터를 한 번에 읽기 어려운 문제에서는 미니배치 GD처럼 입력을 나누어 처리하는 변형을 비교할 수 있다.</li>
+<li>정규방정식에서는 $\kappa_2(X^\top X)=\kappa_2(X)^2$다. 이번 본 실험에서 상대 잔차는 작았으며,
+조건수가 커질 때의 가중치 오차는 기준해와 별도로 비교해야 한다.</li>
 </ul>
+<p>최종 상대 잔차는 정규방정식을 얼마나 잘 만족하는지 나타낸다. 최적해를 $\theta^*$라 할 때
+$\lVert\theta-\theta^*\rVert_2/\lVert\theta^*\rVert_2\le\kappa_2(A)\,\lVert b-A\theta\rVert_2/\lVert b\rVert_2$이므로,
+같은 잔차에서도 조건수가 큰 입력은 가중치 오차가 더 클 수 있다.</p>
 
 <h2>7. 한계와 발전 방향</h2>
 <ul>
-<li><b>한 기기 결과:</b> 교차점 4700은 Apple M5 + Accelerate의 GEMM/GEMV 비율에 묶인 값이다. 다른 BLAS(OpenBLAS, MKL)나 스레드 수(<code>VECLIB_MAXIMUM_THREADS</code>)를 바꿔 같은 보정 모델이 맞는지 확인하고 싶다.</li>
-<li><b>큰 $\kappa$에서 정확도 비교:</b> $\kappa(X^\top X)\ge10^{10}$ 근처에서는 정규방정식의 정확도가 무너지고 QR 기반 <code>lstsq</code>가 필요해질 것이다. 상대 잔차 대신 $\lVert\theta-\theta_{\text{ref}}\rVert$를 기준으로 비교를 넓힐 수 있다.</li>
+<li><b>실행 환경과 교차점.</b> $d\approx4700$은 이 기기와 입력 조건에서 얻은 추정치다.
+다른 BLAS(OpenBLAS, MKL)나 스레드 수에서 GEMM·GEMV·LU 처리량과 교차점을 비교할 수 있다.</li>
+<li><b>큰 $\kappa$에서 가중치 오차.</b> 조건수를 더 높이고, QR 또는 SVD 기반 기준해 $\theta_{\text{ref}}$에 대한 상대 오차
+$\lVert\theta-\theta_{\text{ref}}\rVert_2/\lVert\theta_{\text{ref}}\rVert_2$를 함께 측정할 수 있다.</li>
 <li><b>전처리 CG:</b> 대각(야코비) 전처리 등으로 실효 $\kappa$를 줄이면 CG의 반복 수가 더 줄어든다.</li>
 <li><b>희소 행렬 본 실험:</b> 5.6절의 보조 확인은 시드 1개, 무작위 희소 패턴, 열 스케일링으로 만든 $\kappa$(150~350)라 $\kappa$를 정확히 맞추지 못했다. 실제 텍스트·추천 데이터로 시드를 늘려 확인할 수 있다.</li>
 <li><b>로지스틱 회귀 + 뉴턴법:</b> 손실이 2차식이 아니면 뉴턴법이 한 번에 끝나지 않으므로, 원래 계획했던 뉴턴법 대 GD 대 CG(뉴턴-CG) 비교가 의미를 갖는다.</li>
@@ -395,7 +419,7 @@ cd algorithms-project                           # 또는 제출한 압축 파일
 pip install -r requirements.txt                 # numpy, matplotlib
 
 python src/data.py                              # κ 확인 → kappa = 1000.0000
-python src/methods.py                           # 세 방법 정확도 확인 (상대 잔차 ≤ 1e-8)
+python src/methods.py                           # 세 방법의 상대 잔차와 기준해 대비 가중치 오차
 python src/benchmark.py --exp all --quick       # 작은 크기로 흐름 확인 (약 1초)
 python src/benchmark.py --exp all               # 실험 1~4 (이 기기에서 4분 1초)
 python src/benchmark.py --exp 5 --seeds 0 1 2   # 확장 실험 5 (2분 44초, 최대 메모리 7.0 GB)
@@ -413,16 +437,17 @@ bash report/build_pdf.sh                        # 이 보고서 PDF (Google Chro
 <tr><td class="l"><code>src/sparse_check.py</code></td><td class="l">희소 행렬 보조 확인 (scipy) → <code>results/sparse_check.txt</code></td></tr>
 <tr><td class="l"><code>slides/</code></td><td class="l">중간 제출 슬라이드와 등고선 그림 스크립트</td></tr>
 </table>
-<p>실행 시간은 기기에 따라 다르지만, 반복 수·잔차·메모리는 시드가 같으면 같은 값이 나온다.
-<b>확인:</b> 같은 입력으로 CG를 10번, GD를 3번 돌리면 반복 수와 $\theta$가 <b>비트 단위까지 똑같았다</b>. BLAS 스레드 수를 1개와 10개로 바꿔도 CG 반복 수는 407번으로 같았고,
+<p>같은 입력으로 CG를 10번, GD를 3번 반복한 확인 실험에서는 반복 수와 $\theta$가 비트 단위까지 같았다.
+BLAS 스레드 수를 1개와 10개로 바꿔도 CG 반복 수는 407번으로 같았고,
 이 값은 본 실험 CSV에 기록된 값(실험 2, $\kappa=10^4$, 시드 0)과도 일치했다. 다른 기기나 BLAS에서는 덧셈 순서가 달라 반복 수가 조금 달라질 수 있다.</p>
 
-<h2>9. AI 사용 내역과 출처</h2>
+<h2 class="pb">9. AI 사용 내역과 출처</h2>
 <h3>AI 사용</h3>
 <table>
 <tr><th>도구</th><th class="l">물어본 것</th><th class="l">받은 것 / 내가 한 것</th></tr>
 <tr><td>Claude (claude.ai)</td><td class="l">주제 후보, 뉴턴법을 세 번째 방법으로 써도 되는지, GD·CG 수렴 이론 유도, 실험 설계</td><td class="l">뉴턴법이 2차 손실에서 한 번에 끝난다는 지적 → CG로 교체. $\alpha,\beta$ 유도와 반복 수 공식 정리, 코드 뼈대. 유도는 직접 다시 따라가며 확인</td></tr>
 <tr><td>Claude Code</td><td class="l">중간 슬라이드 제작, 코드를 저장소 구조로 정리, 실험 실행, 결과 분석, 보고서 초안</td><td class="l">src/ 코드와 분석 스크립트, 실험 실행, 그래프, 보고서 초안. 측정 방식(시간·메모리 분리 측정), 정지 기준 보정식(5.3절)과 처리량 보정 모델(5.1절)은 AI와 대화하며 정리</td></tr>
+<tr><td>Codex</td><td class="l">계획서와 최종 보고서 대조, 지적한 내용 반영</td><td class="l">실험 CSV와 코드 대조, GD 학습률 및 CG 수렴 기준 정리, 그림 2·4 갱신, 세 방법 실행 결과 추가, PDF 재생성</td></tr>
 </table>
 <p class="small">남의 코드는 쓰지 않았다. CG는 표준 알고리즘(Hestenes–Stiefel)을 그대로 구현했고, $A$를 만들지 않도록 $Ap=X^\top(Xp)$로 바꾼 것만 다르다 (CGNR 형태).</p>
 <h3>참고 문헌</h3>

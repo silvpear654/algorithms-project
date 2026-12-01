@@ -144,7 +144,8 @@ for m in ("gd", "cg"):
                    marker="o", color=COLORS[m], label=LABELS[m], capsize=3)
 ax[0].plot(k_a, k_a * np.log(1 / eps), "--", color=COLORS["gd"], lw=1, label="κ ln(1/ε)")
 ax[0].plot(k_a, k_a * np.log(1 / (eps * k_a)), ":", color=COLORS["gd"], lw=1.5, label="κ ln(1/(εκ)) (residual-corrected)")
-ax[0].plot(k_a, np.sqrt(k_a) / 2 * np.log(2 / eps), "--", color=COLORS["cg"], lw=1, label="(√κ/2) ln(2/ε)")
+ax[0].plot(k_a, np.sqrt(k_a) / 2 * np.log(2 / eps), "--", color=COLORS["cg"],
+           lw=1, label="CG bound (A-norm error)")
 ax[0].axhline(200, color="gray", ls=":", lw=1, label="d = 200")
 ax[0].set(xscale="log", yscale="log", xlabel="κ", ylabel="iterations",
           title="Exp2: iterations vs κ (n=5000, d=200)")
@@ -212,35 +213,47 @@ for e in es:
     md.append(f"| {e}/L | {a['it']:.0f} ± {a['its']:.0f} | {fmt_t(a['t'], a['ts'])} | {a['res']:.1e} | {rho:.4f} |")
 md.append("")
 
-# 수렴 곡선: 시드 0, 실험 4 조건에서 반복별 상대 잔차
+# 수렴 곡선: 시드 0, GD는 실험 4 조건, CG는 실험 2의 두 조건
 X, y = make_data(5000, 200, 1e3, seed=0)
 b = X.T @ y
 bn = np.linalg.norm(b)
-L = power_iter_L(X)
+L_est = power_iter_L(X)                                # A = XᵀX의 최대 고윳값 추정
 fig, ax = plt.subplots(1, 2, figsize=(10, 3.8))
 for e, col in zip(es, ["#7aa6e8", "#e07b00", "#b5179e", "#d62828"]):
     th, hist = np.zeros(200), []
     for k in range(40000):
         r = b - X.T @ (X @ th)
         hist.append(np.linalg.norm(r) / bn)
-        if hist[-1] <= 1e-8 or hist[-1] > 1e6:
+        if hist[-1] <= eps or hist[-1] > 1e12:
             break
-        th = th + (e / L) * r
-    ax[0].plot(hist, color=col, label=f"η = {e}/L")
-ax[0].set(yscale="log", xlabel="iteration", ylabel="relative residual",
-          title="GD convergence (κ=1e3)", ylim=(1e-9, 1e6))
+        th = th + (e / L_est) * r
+    ax[0].plot(np.arange(1, len(hist) + 1), hist, color=col,   # k+1 → 로그축에 k=0 포함, 꺾임 없음
+               label=rf"$\eta = {e}/\widehat{{L}}_A$")
+ax[0].axhline(eps, color="gray", ls="--", lw=1)
+ax[0].set(xscale="log", yscale="log", xlabel="iteration k + 1", ylabel="relative residual",
+          title="GD convergence (κ=1e3)")
 ax[0].legend()
-# CG 곡선
-th = np.zeros(200); r = b.copy(); p = r.copy(); rs = r @ r; hist = [1.0]
-for k in range(2000):
-    Ap = X.T @ (X @ p); al = rs / (p @ Ap); th += al * p; r -= al * Ap
-    rn = r @ r; hist.append(np.sqrt(rn) / bn)
-    if hist[-1] <= 1e-8:
-        break
-    p = r + rn / rs * p; rs = rn
-ax[1].plot(hist, color=COLORS["cg"], label="CG")
+for kappa, color in [(1e3, "#2a6fdb"), (1e4, COLORS["cg"])]:
+    X, y = make_data(5000, 200, kappa, seed=0)
+    r = X.T @ y
+    bn = np.linalg.norm(r)
+    p = r.copy()
+    rs = r @ r
+    hist = [1.0]
+    for _ in range(10 * X.shape[1]):
+        Ap = X.T @ (X @ p)                             # 정규행렬을 만들지 않고 적용
+        alpha = rs / (p @ Ap)
+        r = r - alpha * Ap                             # CG 구현의 재귀 잔차
+        rn = r @ r
+        hist.append(np.sqrt(rn) / bn)
+        if hist[-1] <= eps:
+            break
+        p = r + (rn / rs) * p
+        rs = rn
+    ax[1].plot(hist, color=color, label=f"κ = {kappa:.0e}")
 ax[1].axvline(200, color="gray", ls=":", label="d = 200")
-ax[1].set(yscale="log", xlabel="iteration", ylabel="relative residual", title="CG convergence (κ=1e3)")
+ax[1].axhline(eps, color="gray", ls="--", lw=1)
+ax[1].set(yscale="log", xlabel="iteration", ylabel="relative residual", title="CG convergence")
 ax[1].legend()
 fig.tight_layout(); fig.savefig(os.path.join(FIG, "exp4_convergence.png"), dpi=200); plt.close(fig)
 
