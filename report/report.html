@@ -58,7 +58,7 @@
     시간·반복 수·추가 메모리·정확도를 쟀다. 반복 수의 $\kappa$에 대한 로그-로그 기울기는 GD 0.91, CG 0.37로,
     $\kappa=10^5$에서 GD는 CG보다 720배 많이 반복했다.
     Apple M5에서 밀집 입력($n=10000,\ \kappa=100$)의 <b>시간 교차점은 $d\approx4700$</b>으로, 연산량만 센 모델의 $d\approx170$보다 약 28배 뒤였다.
-    행렬-행렬 곱(GEMM)이 행렬-벡터 곱(GEMV)보다 flop당 약 50배 빨랐고, 이 처리량을 넣은 모델은 교차점을 $d\approx5000$으로 설명했다.
+    행렬-행렬 곱(GEMM)이 행렬-벡터 곱(GEMV)보다 flop당 약 50배 빨랐고, 측정 시간을 이용해 보정한 모델의 교차점은 $d\approx5000$이었다.
     결론적으로 이 기기에서는 <b>$d$가 수천 이하이면 정규방정식</b>이 가장 빠르고 가중치도 가장 정확했으며,
     <b>CG는 $d$가 더 크거나 $X$가 희소할 때</b> 유리했다. GD는 어느 조건에서도 CG보다 느렸다.
   </div>
@@ -152,7 +152,7 @@ $y=X\theta_{\text{true}}+0.01\cdot\mathcal N(0,1)$.</p>
 <tr><th style="width:12%">기준</th><th>도구</th><th class="l">비고</th></tr>
 <tr><td>실행 시간</td><td><code>time.perf_counter</code></td><td class="l">데이터 생성 제외. tracemalloc을 끈 상태로 따로 측정</td></tr>
 <tr><td>반복 수</td><td>함수 반환값 $k$</td><td class="l">정규방정식은 1</td></tr>
-<tr><td>추가 메모리</td><td><code>tracemalloc</code> 최대값</td><td class="l">시드 0에서 한 번. 반복법은 최대 메모리가 반복 수와 무관하므로 50회로 잘라 측정. LAPACK 내부 작업 공간은 잡히지 않음 (5.5절)</td></tr>
+<tr><td>추가 메모리</td><td><code>tracemalloc</code> 최대값</td><td class="l">시드 0에서 한 번. 반복법은 50회까지 측정. NumPy가 LAPACK 호출 전에 만든 입력 복사 버퍼는 RSS로 별도 확인 (5.5절)</td></tr>
 <tr><td>해의 품질</td><td>상대 잔차 $\lVert X^\top y-X^\top X\theta\rVert/\lVert X^\top y\rVert$</td><td class="l">시간 비교에 쓰는 해는 모두 $\le10^{-8}$을 만족. 실행 후 잔차를 다시 계산함. 가중치 자체의 오차는 4.5절에서 따로 비교</td></tr>
 </table>
 <figure>
@@ -202,7 +202,9 @@ $d=2000$에서 정규방정식은 18%였다. 전체 변동은 <code>results/summ
 <li>$d=4000$에서는 정규방정식이, $d=6000$에서는 CG가 빨랐다. 두 점 사이의 시간비를 로그 보간한 <b>교차점은 $d\approx4700$</b>이다.</li>
 <li>세 방법을 모두 실행한 실험 1에서 <b>GD가 가장 느렸다.</b> $d=2000$에서 GD는 평균 1252회, CG는 84회 반복했다.</li>
 <li><b>시간의 $d$ 기울기</b> ($d\ge200$): 정규방정식 1.85 (이론 $nd^2$ → 2), GD 1.27, CG 1.30 (이론 1). CG 반복 수는 $d$와 거의 무관($76\to84$)한데 기울기가 1보다 크다 → 4.3·5.2절.</li>
-<li><b>메모리:</b> 정규방정식의 tracemalloc 값은 정확히 $8d^2$ 바이트($A$ 하나, 기울기 1.98, $d=2000$에서 32.0 MB). LU 복사본까지 합친 실제 추가 메모리는 약 $16d^2$다 (5.5절에서 확인). 반복법은 $d=50$에서도 약 84 KB인데, 이는 $Xp$ (길이 $n=10^4$) 임시 벡터 $8n=80$ KB 때문이다 → 반복법의 추가 메모리는 $O(d)$가 아니라 <b>$O(n+d)$</b>.</li>
+<li><b>메모리.</b> 정규방정식의 tracemalloc 값은 $A$ 한 개의 크기인 $8d^2$ 바이트에 가까웠다 (기울기 1.98, $d=2000$에서 32.0 MB).
+NumPy가 LAPACK에 넘기는 복사본까지 합치면 약 $16d^2$ 바이트다 (5.5절). CG는 $d=50$에서 약 84 KB를 썼다.
+길이 $n=10^4$인 임시 벡터 $Xp$가 $8n=80$ KB를 차지하므로 반복법의 추가 메모리는 <b>$O(n+d)$</b>다.</li>
 </ul>
 
 <h3>4.2 실험 2: 조건수 $\kappa$ — 반복 수</h3>
@@ -255,13 +257,14 @@ $\kappa=10^5$에서 평균 822회 반복했다 (5.4절).</li>
 <figcaption>그림 5. 시드 0의 반복별 상대 잔차. 왼쪽은 GD의 학습률별 결과이며, 가로축은 반복 번호 $k$에 1을 더한 값의 로그 눈금이다.
 오른쪽은 실험 2 조건의 CG이며, 세로 점선은 $d=200$, 가로 파선은 양쪽 모두 정지 기준 $10^{-8}$을 나타낸다.</figcaption></figure>
 <ul>
-<li>$c=0.5,1,1.9$는 수렴했고 $c=2.1$은 발산했다 → <b>발산 경계 $c=2$ ($\eta_A=2/L_A$)를 확인</b>했다.</li>
+<li>이론 경계 $\eta_A=2/L_A$에 $\eta_A=c/\widehat L_A$를 대입하면 배율의 경계는 $c=2\widehat L_A/L_A$다.
+$c=0.5,1,1.9$는 수렴했고 $c=2.1$은 발산해, 이론 경계 양쪽에서 예상한 동작을 관찰했다.</li>
 <li>$c=0.5$의 반복 수는 $c=1$의 약 2배였고, $c=1.9$에서는 약 0.526배였다.
 느린 방향의 $\ln(1-\eta_A\lambda_{\min}(A))$이 $-\eta_A\lambda_{\min}(A)$에 가까워 반복 수가 학습률에 거의 반비례했다.</li>
-<li>$c=2.1$일 때 최대 고윳값 방향은 이론상 매번 1.1배 커진다. 그 방향의 초기 상대 잔차가 1이라면 $10^{12}$까지
+<li>$c=2.1$일 때 $\widehat L_A\approx L_A$로 두면 최대 고윳값 방향은 매번 약 1.1배 커진다. 그 방향의 초기 상대 잔차가 1이라면 $10^{12}$까지
 약 290회가 걸린다. 실험에서는 전체 초기 잔차 중 해당 방향의 성분만 증폭되므로 발산 감지까지 평균 308회가 걸렸다.</li>
 </ul>
-<h3>4.5 보충 실험: 같은 잔차에서 가중치는 얼마나 정확한가</h3>
+<h3>4.5 보충 실험: 같은 잔차 허용오차에서 가중치 정확도</h3>
 <p>시간 비교의 품질 기준은 상대 잔차였다. 그러나 최적해 $\theta^*$에 대해
 $\lVert\theta-\theta^*\rVert/\lVert\theta^*\rVert\le\kappa(A)\,\lVert b-A\theta\rVert/\lVert b\rVert$이므로, 잔차가 같아도 조건수가 크면 가중치 오차는 클 수 있다.
 실험 2와 같은 조건(시드 0~4)에서 SVD 기반 기준해 $\theta_{\text{ref}}$(<code>np.linalg.lstsq</code>)와의 상대 오차를 쟀다
@@ -276,11 +279,12 @@ $\lVert\theta-\theta^*\rVert/\lVert\theta^*\rVert\le\kappa(A)\,\lVert b-A\theta\
 </table>
 <ul>
 <li><b>정규방정식:</b> 오차가 $\kappa$에 비례해 커졌지만(약 $\kappa\times(1\sim6)\times10^{-16}$) $\kappa=10^5$에서도 $10^{-11}$ 수준이었다.
-"$X^\top X$를 만들면 조건수가 제곱된다"는 약점은 이 범위($\kappa(X)\le316$)에서는 정확도를 거의 해치지 않았다.</li>
-<li><b>GD·CG:</b> 둘 다 같은 잔차 $10^{-8}$에서 멈췄지만 가중치 오차는 $\kappa$와 함께 커졌고, 상한 $\kappa\times$잔차 안에 있었다.
+이 범위에서 $X^\top X$의 조건수는 $10^5$까지 커졌고, 가중치 상대 오차의 최댓값은 $1.1\times10^{-11}$이었다.</li>
+<li><b>GD·CG.</b> 두 방법 모두 상대 잔차 $10^{-8}$ 이하에서 멈췄다. 가중치 오차는 $\kappa$와 함께 커졌고, 상한 $\kappa\times$잔차 이하였다.
 GD가 CG보다 약 2.5~9배 컸다. GD는 느린 방향(작은 $\lambda_i$)의 오차가 가장 늦게 줄어드는데, 그 방향에서는 잔차가 오차의 $\lambda_i$배라
 잔차 기준을 통과해도 오차가 많이 남는다 (5.3절과 같은 원리).</li>
-<li>즉 이번 범위에서 가중치 정확도는 <b>정규방정식 ≫ CG > GD</b>였고, 반복법으로 가중치를 $10^{-8}$까지 맞추려면 허용오차를 약 $10^{-8}/\kappa$로 줄여야 한다.</li>
+<li>이번 실험에서는 정규방정식, CG, GD 순으로 가중치 오차가 작았다. 위 상한으로 가중치 상대 오차 $10^{-8}$ 이하를 보장하려면
+<b>상대 잔차가 $10^{-8}/\kappa$ 이하면 충분하다.</b></li>
 </ul>
 
 <!-- ============================================================ 5 -->
@@ -317,17 +321,16 @@ $$T_{\text{CG}}\approx K\cdot\frac{4nd}{G_{\text{GEMV}}}$$
 $$\frac{2nd^2}{G_{\text{GEMM}}}=\frac{4ndK}{G_{\text{GEMV}}}$$
 $$d=2K\cdot\frac{G_{\text{GEMM}}}{G_{\text{GEMV}}}$$
 $$d\approx2\times84\times50\approx8400$$
-<p>LU 항은 정규방정식 쪽 시간을 늘리므로 실제 교차점은 이보다 앞에 온다. 이를 정량적으로 확인했다.</p>
+<p>모델에 LU 항을 넣으면 정규방정식의 시간 추정치가 커져 교차점이 앞당겨진다.</p>
 <ul>
 <li><b>CG 쪽:</b> $d=2000$에서 잰 $G_{\text{GEMV}}=18.5$ GFLOP/s를 $d=6000$에 적용하면 $84\times4\times10^4\times6000/(18.5\times10^9)\approx1.09$ s로, 실측 1.04 s와 5% 안에서 맞는다.</li>
-<li><b>LU 처리량:</b> $d=6000$의 정규방정식 실측 1.40 s에서 GEMM 몫 $2nd^2/G_{\text{GEMM}}\approx0.79$ s ($G_{\text{GEMM}}=910$ GFLOP/s)를 빼면
-LU에 약 0.61 s가 쓰였고, $G_{\text{LU}}\approx\tfrac23d^3/0.61\text{ s}\approx240$ GFLOP/s다. 이 값으로 $d=4000, 8000$의 정규방정식 시간을 계산하면 실측보다 7~10% 작다.</li>
-<li><b>교차점:</b> 세 처리량을 넣고 $T_{\text{NE}}=T_{\text{CG}}$를 풀면 <b>$d\approx5000$</b>으로, 실측 4700과 6% 차이다.</li>
+<li><b>추정 유효 LU 처리량.</b> $d=6000$의 정규방정식 실측 약 1.40 s에서 GEMM 추정 시간 약 0.79 s ($G_{\text{GEMM}}=910$ GFLOP/s)를 뺐다.
+남은 약 0.61 s를 LU 항에 배정하면 $G_{\text{LU}}\approx236$ GFLOP/s다. 이 값으로 계산한 $d=4000,8000$의 정규방정식 시간은 실측보다 약 7~10% 작았다.</li>
+<li><b>교차점.</b> 반올림 전 CSV 평균으로 모형을 보정하고 $T_{\text{NE}}=T_{\text{CG}}$를 풀면 <b>$d\approx5.02\times10^3$</b>이다.
+두 실측점 사이의 로그 보간값 $d\approx4.68\times10^3$보다 약 <b>7.3%</b> 크다.</li>
 </ul>
-<p>단, $G_{\text{LU}}$는 실측 시간에서 거꾸로 구한 값이라 독립적인 예측은 아니다. 그래도 GEMM·GEMV·LU 세 처리량만으로
-교차점의 위치(170이 아니라 약 5000)와 $d=3000\sim8000$의 시간을 10% 안팎으로 설명할 수 있었다.
-<b>점근 복잡도는 "결국 어느 쪽이 이기나"를 알려 주지만, "어디서 이기나"는 연산 종류별 하드웨어 처리량이 정한다.</b>
-중간 제출 때 "BLAS 때문에 교차점이 뒤로 밀릴 것"이라고 예상했는데, 방향은 맞았고 크기(약 28배)는 예상보다 훨씬 컸다.</p>
+<p>$G_{\text{LU}}$에는 LU 분해 외에도 GEMM 항에서 따로 계산하지 않은 입력 복사와 풀이 비용이 반영된다. 따라서 $d=6000$의 정규방정식 시간은 보정에 쓰였고,
+다른 측정점에서 정규방정식과 CG의 시간 오차는 약 10% 이내였다. 연산 종류별 처리량을 반영하자 중간 제출의 가설처럼 단순 연산량 모델보다 늦은 교차점을 얻었다.</p>
 
 <h3>5.2 반복법 시간이 $n$, $d$에 선형보다 빨리 늘어난 이유: 캐시 절벽</h3>
 <p>실험 3의 GD에서 한 반복이 $X$ 전체를 두 번 읽는다고 두고, $2\operatorname{size}(X)$를 반복당 평균 시간으로 나누어 유효 처리량을 계산했다.</p>
@@ -375,21 +378,21 @@ $$\frac{d\ln K}{d\ln\kappa}=1-\frac{1}{\ln\frac{1}{\varepsilon\kappa}}$$
 <h3>5.4 CG의 수렴 기준과 부동소수점에서의 반복 수</h3>
 <ul>
 <li><b>이론선의 의미.</b> $\frac{\sqrt\kappa}{2}\ln\frac2\varepsilon$는 정확한 산술에서 상대 $A$-노름 오차에 대한 충분 반복 수의 근사식이다.
-고윳값 분포를 모를 때의 최악 상한이라, 실제 분포에 맞춰 다항식을 고르는 CG는 보통 이보다 빨리 끝난다.
-여기에 5.3절과 같은 이유로 잔차 기준이 오차 기준보다 느슨한 점이 더해져, 실측 반복 수가 이론선보다 적고 기울기도 0.5가 아니라 0.367로 작았다.</li>
+이 상한은 고윳값의 범위만 사용한다. 실험 2는 상대 잔차를 정지 기준으로 썼고, 반복 수는 실제 고윳값 분포와 초기 잔차에도 영향을 받는다.
+이번 입력에서 관찰한 반복 수는 이론선보다 작았고, 로그-로그 기울기는 0.367이었다.</li>
 <li><b>$d$번을 넘은 이유:</b> "최대 $d$번"은 정확한 산술에서만 성립한다. 부동소수점에서는 $p_i^\top Ap_j=0$이 점점 깨져(켤레성 손실) 이미 줄인 방향을 다시 고쳐야 한다.
 $\kappa=10^4, 10^5$에서 평균 401회, 822회를 기록했다 (4.2절 표). 그림 5 오른쪽의 $\kappa=10^4$ 곡선은 $d=200$을 지난 뒤에도
 정지 기준 $10^{-8}$까지 반복한다. 반복 상한을 $10d$로 잡아 이 구간의 수렴을 관찰할 수 있었다.</li>
 <li>중간 제출 때 "$\kappa\ge10^3$이면 CG가 $d$번 상한에 먼저 걸려 기울기가 꺾일 수 있다"고 예상했는데, 실제로는 상한에 걸리지 않고 반올림 때문에 오히려 그 위로 계속 갔다.</li>
 </ul>
 
-<h3>5.5 메모리 측정의 한계</h3>
-<p>tracemalloc은 NumPy가 배열을 만들 때 보고하는 할당만 잡는다. 정규방정식의 측정값은 $8d^2$와 정확히 일치했는데, 이것은 $A=X^\top X$ <b>한 개</b>뿐이다.</p>
+<h3 class="pb">5.5 메모리 측정의 한계</h3>
+<p><code>tracemalloc</code>에는 추적 대상으로 등록된 할당이 기록된다. 정규방정식에서 추적된 메모리의 대부분은 $A=X^\top X$에 해당하는 $8d^2$ 바이트다.</p>
 <p><b>확인:</b> $d=4000$에서 이미 만들어 둔 $A$로 <code>np.linalg.solve</code>만 실행하면 tracemalloc 최대값은 <b>0.03 MB</b>였지만,
-프로세스의 실제 최대 메모리(RSS)는 <b>128 MB = 정확히 $8d^2$</b> 늘었다. LAPACK이 LU 분해를 위해 $A$를 통째로 복사하는 작업 공간이
-NumPy 바깥(<code>malloc</code>)에서 할당되어 tracemalloc에 보이지 않는 것이다. 따라서 <b>정규방정식의 실제 추가 메모리는 $A$와 그 LU 복사본을 합친 약 $16d^2$ 바이트</b>
-(예: $d=8000$에서 약 1 GB)이고, 표의 tracemalloc 값은 그 절반만 보여 준다. 차수 $O(d^2)$라는 결론은 그대로다.</p>
-<p>반복법은 NumPy 연산만 쓰므로 측정값이 실제와 같다. 다만 이론 $O(d)$가 아니라 $O(n+d)$였다 — 처음 계획에서 $Xp$ 임시 벡터(길이 $n$)를 빠뜨렸던 것이다.
+프로세스의 최대 메모리(RSS)는 입력 행렬 크기에 해당하는 <b>128 MB</b> 늘었다. NumPy의 <code>solve</code> 래퍼는 <code>malloc</code>으로 버퍼를 확보하고,
+$A$를 복사한 뒤 LAPACK의 <code>gesv</code>에 넘긴다. 이 버퍼는 <code>tracemalloc</code>에 잡히지 않았다. 정규행렬과 그 복사본이 차지하는
+<b>주요 추가 메모리는 약 $16d^2$ 바이트</b>다 (예: $d=8000$에서 약 1 GB). 표의 추적값은 그중 정규행렬 크기에 가깝다.</p>
+<p>반복법의 추적값은 길이 $n$인 임시 벡터와 길이 $d$인 벡터들이 차지하는 공간과 일치한다. 이 배열들에 필요한 추가 메모리는 $O(n+d)$다.
 참고로 실험 5 전체 실행의 최대 메모리는 7.0 GB였다 (<code>/usr/bin/time -l</code>). 대부분 데이터 생성($n\times d$ QR, $d=8000$에서 행렬 하나가 640 MB)과 정규방정식의 $16d^2$에서 나온다.</p>
 
 <h3>5.6 보조 확인: 희소 행렬에서는 교차점이 앞당겨진다</h3>
@@ -422,14 +425,14 @@ $n=20000$, 원소의 0.5%만 0이 아닌 무작위 $X$를 만들고, 본 실험�
 </table>
 <p><b>본인 판단</b> (이 기기, 밀집 입력 기준)</p>
 <ul>
-<li><b>$d$가 수천 이하이고 $X^\top X$(약 $16d^2$ 바이트)가 메모리에 들어가면 정규방정식을 쓰겠다.</b>
-이 범위에서 가장 빨랐고($d=4000$에서 575 ms 대 CG 693 ms), 시간이 조건수와 무관했으며, 조정할 값도 없다.
+<li><b>이번 밀집 입력과 비슷한 조건에서 $d$가 수천 이하이고 정규행렬과 복사본(약 $16d^2$ 바이트)을 담을 수 있으면 정규방정식을 쓰겠다.</b>
+$d=4000$에서 정규방정식은 575 ms, CG는 693 ms였다. 실험 2에서 조건수에 따른 시간 차이도 작았다.
 가중치 오차도 $\kappa=10^5$에서 $10^{-11}$로, 같은 잔차 기준으로 멈춘 CG($2.7\times10^{-5}$)보다 훨씬 정확했다 (4.5절).
-이론상 $O(d^3)$이라 불리해 보였지만, 그 연산이 하드웨어가 가장 잘하는 GEMM이라는 점이 결정적이었다.</li>
+정규행렬을 만드는 $O(nd^2)$ GEMM의 높은 처리량이 이 결과에 기여했다. 이후 LU 분해와 풀이의 비용은 $O(d^3)$이다.</li>
 <li><b>$d$가 수천을 넘거나, $d^2$ 메모리가 부담되거나, $X$가 희소하면 CG를 쓰겠다.</b> 밀집 입력에서는 $d=6000$부터 CG가 빨랐고,
-희소 입력에서는 교차점이 $d=1000\sim2000$으로 앞당겨졌다 (5.6절). 다만 가중치가 목적이면 허용오차를 $\kappa$에 맞춰 더 작게 잡아야 한다.</li>
-<li><b>GD는 이 문제에서 쓸 이유가 없었다.</b> 반복 1번 비용과 메모리는 CG와 같은데 반복 수가 5~720배 많고, 학습률을 정해야 하며($2/L$을 넘으면 발산),
-같은 잔차에서 가중치 오차도 CG보다 컸다. GD가 의미 있는 곳은 데이터를 한 번에 볼 수 없는 경우(미니배치·확률적 경사하강법)나 손실이 2차식이 아닌 경우다.</li>
+희소 입력에서는 교차점이 $d=1000\sim2000$으로 앞당겨졌다 (5.6절). 가중치 오차를 보장하는 게 중요하면 4.5절의 상한으로 잔차 허용오차를 정할 수 있다.</li>
+<li><b>이번 실험에서는 GD보다 CG를 선택하겠다.</b> 두 방법의 반복당 연산량과 추가 메모리 차수는 같았다. 실험 2에서 GD는 CG보다 약 5~720배 더 반복했고,
+가중치 오차도 컸다. 데이터를 한 번에 읽기 어렵다면 미니배치나 확률적 경사하강법을 비교해 볼 수 있다.</li>
 </ul>
 
 <h2>7. 한계와 발전 방향</h2>
@@ -437,7 +440,7 @@ $n=20000$, 원소의 0.5%만 0이 아닌 무작위 $X$를 만들고, 본 실험�
 <li><b>실행 환경과 교차점.</b> $d\approx4700$은 이 기기와 입력 조건에서 얻은 추정치다.
 다른 BLAS(OpenBLAS, MKL)나 스레드 수에서 GEMM·GEMV·LU 처리량과 교차점을 비교할 수 있다.</li>
 <li><b>더 큰 $\kappa$에서 정확도.</b> 4.5절의 정규방정식 오차는 약 $\kappa\cdot10^{-16}$으로 커졌으므로, $\kappa(X^\top X)\gtrsim10^{10}$에서는
-의미 있는 자릿수가 크게 줄 것으로 예상된다. 이 영역에서 QR 기반 <code>lstsq</code>와 시간·정확도를 함께 비교하고 싶다.
+의미 있는 자릿수가 줄 것으로 예상된다. 이 영역에서 SVD 기반 <code>np.linalg.lstsq</code>와 시간·정확도를 함께 비교하고 싶다.
 반복법은 가중치 정확도가 목표라면 허용오차를 $\kappa$에 맞춰 줄이는 정지 기준을 시험할 수 있다.</li>
 <li><b>전처리 CG:</b> 대각(야코비) 전처리 등으로 실효 $\kappa$를 줄이면 CG의 반복 수가 더 줄어든다.</li>
 <li><b>희소 행렬 본 실험:</b> 5.6절의 보조 확인은 시드 1개, 무작위 희소 패턴, 열 스케일링으로 만든 $\kappa$(150~350)라 $\kappa$를 정확히 맞추지 못했다. 실제 텍스트·추천 데이터로 시드를 늘려 확인할 수 있다.</li>
@@ -456,7 +459,7 @@ python src/benchmark.py --exp all --quick       # 작은 크기로 흐름 확인
 python src/benchmark.py --exp all               # 실험 1~4 (이 기기에서 4분 1초)
 python src/benchmark.py --exp 5 --seeds 0 1 2   # 확장 실험 5 (2분 44초, 최대 메모리 7.0 GB)
 python src/analyze.py                           # 그래프 results/figures/, 요약 results/summary.md
-python src/verify_claims.py                     # SME·LAPACK 메모리·GD 정확 계산·결정성 확인
+python src/verify_claims.py                     # SME·solve 메모리·GD 정확 계산·결정성 확인
 python src/weight_error.py                      # 가중치 오차 보충 실험 (4.5절, 약 2분)
 pip install scipy && python src/sparse_check.py # 희소 행렬 보조 확인 (scipy 필요)
 bash report/build_pdf.sh                        # 이 보고서 PDF (Google Chrome 필요)</pre>
@@ -466,7 +469,7 @@ bash report/build_pdf.sh                        # 이 보고서 PDF (Google Chro
 <tr><td class="l"><code>src/methods.py</code></td><td class="l">정규방정식, GD(거듭제곱법 $L$ 추정 + 발산 감지), CG, 상대 잔차</td></tr>
 <tr><td class="l"><code>src/benchmark.py</code></td><td class="l">실험 1~5 실행 → <code>results/exp*.csv</code> (첫 줄에 Python·NumPy·기기 정보)</td></tr>
 <tr><td class="l"><code>src/analyze.py</code></td><td class="l">평균·표준편차, 로그-로그 기울기, 교차점 보간, 수렴 곡선, BLAS 처리량 측정</td></tr>
-<tr><td class="l"><code>src/verify_claims.py</code></td><td class="l">5장의 보충 확인 (SME 처리량, LAPACK 작업 공간, GD 스펙트럼 계산, 결정성) → <code>results/verify_claims.txt</code></td></tr>
+<tr><td class="l"><code>src/verify_claims.py</code></td><td class="l">5장의 보충 확인 (SME 처리량, NumPy solve 복사 버퍼, GD 스펙트럼 계산, 결정성) → <code>results/verify_claims.txt</code></td></tr>
 <tr><td class="l"><code>src/weight_error.py</code></td><td class="l">SVD 기준해 대비 가중치 오차 (실험 2 조건) → <code>results/weight_error.txt</code></td></tr>
 <tr><td class="l"><code>src/sparse_check.py</code></td><td class="l">희소 행렬 보조 확인 (scipy) → <code>results/sparse_check.txt</code></td></tr>
 <tr><td class="l"><code>slides/</code></td><td class="l">중간 제출 슬라이드와 등고선 그림 스크립트</td></tr>
@@ -483,6 +486,7 @@ BLAS 스레드 수를 1개와 10개로 바꿔도 CG 반복 수는 407번으로 �
 <tr><td>Claude Code</td><td class="l">중간 슬라이드 제작, 코드를 저장소 구조로 정리, 실험 실행, 결과 분석, 보고서 초안</td><td class="l">src/ 코드와 분석 스크립트, 실험 실행, 그래프, 보고서 초안. 측정 방식(시간·메모리 분리 측정), 정지 기준 보정식(5.3절)과 처리량 보정 모델(5.1절)은 AI와 대화하며 정리</td></tr>
 <tr><td>Codex</td><td class="l">계획서와 최종 보고서 대조, 지적한 내용 반영</td><td class="l">실험 CSV와 코드 대조, GD 학습률 및 CG 수렴 기준 정리, 그림 3·5 갱신, 세 방법 실행 결과 추가, PDF 재생성</td></tr>
 <tr><td>Claude Code</td><td class="l">수정된 보고서·코드 최종 점검</td><td class="l">보고서 수치와 CSV 재대조, 가중치 오차 보충 실험(4.5절) 추가, LU 처리량을 넣은 교차점 검산(5.1절), 결론 정리, 그림 5 가로축 수정</td></tr>
+<tr><td>Codex</td><td class="l">수정본 재검토 및 지적 사항 반영</td><td class="l">가중치 오차 실험 재현, 교차점 재계산, 잔차 상한·GD 경계·NumPy 구현 설명 수정, 희소 실험 페이지 배치 조정</td></tr>
 </table>
 <p class="small">남의 코드는 쓰지 않았다. CG는 표준 알고리즘(Hestenes–Stiefel)을 그대로 구현했고, $A$를 만들지 않도록 $Ap=X^\top(Xp)$로 바꾼 것만 다르다 (CGNR 형태).</p>
 <h3>참고 문헌</h3>
@@ -491,7 +495,8 @@ BLAS 스레드 수를 1개와 10개로 바꿔도 CG 반복 수는 407번으로 �
 <li>J. R. Shewchuk, "An Introduction to the Conjugate Gradient Method Without the Agonizing Pain," CMU Tech. Report, 1994.</li>
 <li>G. H. Golub, C. F. Van Loan, <i>Matrix Computations</i>, 4th ed., Johns Hopkins Univ. Press, 2013. (정규방정식·LU 비용, 최소제곱의 조건수)</li>
 <li>A. Greenbaum, <i>Iterative Methods for Solving Linear Systems</i>, SIAM, 1997. (유한 정밀도에서의 CG)</li>
-<li>NumPy 문서: <code>numpy.linalg.solve</code>, <code>tracemalloc</code> (Python 표준 라이브러리) 문서.</li>
+<li><a href="https://raw.githubusercontent.com/numpy/numpy/v2.4.5/numpy/linalg/umath_linalg.cpp">NumPy 2.4.5 선형대수 구현</a> (<code>init_gesv</code>, <code>solve1</code>, <code>call_gelsd</code>),
+<a href="https://netlib.org/lapack/lug/node27.html">LAPACK 최소제곱 풀이 안내</a>, Python 표준 라이브러리 <code>tracemalloc</code> 문서.</li>
 <li>고급알고리즘 2026 프로젝트 안내, https://lec-algorithm.github.io/lecture/article/project-2026/</li>
 </ol>
 
