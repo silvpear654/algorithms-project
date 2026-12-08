@@ -113,7 +113,7 @@ for m in ("normal_eq", "cg"):
                 marker="o", color=COLORS[m], label=LABELS[m], capsize=3)
 ax.plot(ds, [A1[("gd", d)]["t"] for d in ds], marker="o", color=COLORS["gd"], label="GD (Exp1)")
 ax.axvline(336, color="gray", ls=":", lw=1)                # XᵀX는 SYRK(nd² flop) → nd² = 4ndK → d = 4K
-ax.text(355, 0.8, "flop theory\nd≈4K≈336", fontsize=8, color="gray", transform=ax.get_xaxis_transform())
+ax.text(355, 0.04, "flop theory\nd≈4K≈336", fontsize=8, color="gray", transform=ax.get_xaxis_transform())
 ax.set(xscale="log", yscale="log", xlabel="d (features)", ylabel="time [s]",
        title="Exp1+5: crossover (n=10000, κ=100)")
 ax.legend()
