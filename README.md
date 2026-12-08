@@ -18,11 +18,12 @@ lsq-solvers/
 │   ├── analyze.py     # 그래프 results/figures/*.png, 요약 results/summary.md
 │   ├── verify_claims.py  # 보고서 5장 보충 확인 → results/verify_claims.txt
 │   ├── weight_error.py   # 가중치 오차 보충 실험 (보고서 4.5절) → results/weight_error.txt
+│   ├── crossover_refine.py  # 교차점 근처 반복·순서 교대 측정 (보고서 4.1절) → results/crossover_refine.txt
 │   └── sparse_check.py   # 희소 행렬 보조 확인 (scipy) → results/sparse_check.txt
 ├── results/           # 측정 결과 CSV, 실행 로그, 그래프, 요약
 ├── report/            # 최종 보고서 (report.html → build_pdf.sh → report.pdf)
 ├── slides/            # 중간 제출 슬라이드 PDF + 그림 생성 스크립트
-├── requirements.txt
+├── requirements.txt        # 버전 범위 (requirements-exact.txt: 실험 당시 정확한 버전)
 └── README.md
 ```
 
@@ -30,7 +31,7 @@ lsq-solvers/
 
 ```bash
 git clone https://github.com/silvpear654/algorithms-project.git && cd algorithms-project
-pip install -r requirements.txt
+pip install -r requirements.txt            # 실험 당시와 같은 버전: pip install -r requirements-exact.txt
 
 python src/data.py                          # κ가 맞게 만들어지는지 확인 → kappa = 1000.0000
 python src/methods.py                       # 세 방법이 같은 해를 내는지 확인 (상대 잔차 ≤ 1e-8)
@@ -41,6 +42,7 @@ python src/benchmark.py --exp 2 --seeds 0   # 실험 하나, 시드 하나만
 python src/analyze.py                       # 그래프 + 요약표 + BLAS 처리량 측정
 python src/verify_claims.py                 # SME 처리량, NumPy solve 복사 버퍼, GD 스펙트럼 계산, 결정성 확인
 python src/weight_error.py                  # 같은 잔차 기준에서 가중치 오차 비교 (약 2분)
+python src/crossover_refine.py              # 교차점 근처 반복 측정 (약 2분)
 pip install scipy && python src/sparse_check.py   # 희소 행렬 보조 확인
 bash report/build_pdf.sh                    # 보고서 PDF (Google Chrome 필요)
 python slides/make_figures.py               # 슬라이드 5·6장 등고선 그림
@@ -62,13 +64,14 @@ python slides/make_figures.py               # 슬라이드 5·6장 등고선 그
 
 ## 주요 결과
 
-- CG가 정규방정식을 이기는 실제 교차점은 **d ≈ 4700** (n=10000, κ=100). 연산량 이론(d ≈ 2K ≈ 170)보다 약 28배 뒤 →
-  XᵀX(GEMM, 약 0.9 TFLOP/s)와 Xᵀ(Xp)(GEMV, 약 18 GFLOP/s)의 처리량 차이 약 50배로 설명된다. LU 처리량까지 넣은 모델은 d ≈ 5000 (실측과 7% 차이).
+- CG가 정규방정식을 이기는 실제 교차점은 **d ≈ 4700** (n=10000, κ=100; 교차점 근처 반복 측정으로는 d = 4500~5000 구간, 보간 약 4550).
+  NumPy는 XᵀX를 대칭 전용 SYRK로 절반만 계산하므로(nd² flop) 연산량 이론의 교차점은 d ≈ 4K ≈ 340이고, 실측은 그보다 약 14배 뒤다 →
+  XᵀX(SYRK, 약 0.5 TFLOP/s)와 Xᵀ(Xp)(GEMV, 약 20 GFLOP/s)의 flop당 처리량 차이 약 24배로 설명된다. LU 처리량까지 넣은 모델은 d ≈ 4690.
 - 반복 수의 κ 기울기: GD 0.91 (보정 이론 κ ln(1/(εκ))와 86~89% 일치), CG 0.37. κ ≥ 1e4에서 CG는 반올림 오차로 d번을 넘는다 (κ=1e5에서 822번).
 - 정규방정식 추가 메모리는 XᵀX(8d², tracemalloc으로 측정) + `solve`의 내부 복사 버퍼(8d², tracemalloc에 안 잡혀 RSS로 확인) ≈ 16d². 반복법은 O(n + d).
-- 희소 X(밀도 0.5%, κ 150~350)에서는 교차점이 d = 1000~2000으로 앞당겨진다 (`src/sparse_check.py`).
+- 희소 X(밀도 0.5%, n=20000, κ 150~350)에서는 교차점이 d = 1000~2000으로 앞당겨진다 (`src/sparse_check.py`). n과 κ도 밀집 실험과 달라 희소성만의 효과는 아니다.
 - GD는 c = 0.5, 1, 1.9에서 수렴, c = 2.1에서 발산 → 발산 경계 η_A = 2/L_A 확인.
-- 잔차가 똑같이 1e-8 이하여도 가중치 오차는 κ=1e5에서 정규방정식 1.1e-11, CG 2.7e-5, GD 2.2e-4 (`src/weight_error.py`).
+- 잔차가 똑같이 1e-8 이하여도 가중치 오차는 κ=1e5에서 정규방정식 1.1e-11, CG 2.7e-5, GD 2.2e-4 (`src/weight_error.py`). 속도 비교는 상대 잔차 1e-8 도달 시간 기준이다.
 
 자세한 내용은 `report/report.pdf`, 전체 수치는 `results/summary.md`.
 
@@ -85,7 +88,7 @@ python slides/make_figures.py               # 슬라이드 5·6장 등고선 그
 
 ## 환경
 
-Python 3.14.4, NumPy 2.4.5 (BLAS: Apple Accelerate, GEMM은 SME 행렬 유닛 사용 확인), macOS 26.7, Apple M5 (성능 코어 4 + 효율 코어 6, 성능 코어 L2 16 MiB, 32 GB). 희소 확인만 SciPy 1.18.1 추가.
+Python 3.14.4, NumPy 2.4.5 (BLAS: Apple Accelerate, XᵀX의 SYRK는 SME 행렬 유닛 사용 확인), macOS 26.7, Apple M5 (성능 코어 4 + 효율 코어 6, 성능 코어 L2 16 MiB, 32 GB). 희소 확인만 SciPy 1.18.1 추가.
 
 ## AI 사용 및 출처
 

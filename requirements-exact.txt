@@ -1,0 +1,5 @@
+# 보고서의 실험을 실행한 정확한 버전 (Python 3.14.4, macOS 26.7, Apple M5)
+numpy==2.4.5
+matplotlib==3.10.9
+# 선택: src/sparse_check.py
+# scipy==1.18.1

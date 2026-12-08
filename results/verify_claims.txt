@@ -1,7 +1,7 @@
-## 1. GEMM 단일 스레드 처리량 (NEON 이론 최대치와 비교)
-- VECLIB_MAXIMUM_THREADS= 1: XᵀX (n=10000, d=1000) 801.8 GFLOP/s
-- VECLIB_MAXIMUM_THREADS= 4: XᵀX (n=10000, d=1000) 967.8 GFLOP/s
-- VECLIB_MAXIMUM_THREADS=10: XᵀX (n=10000, d=1000) 1033.4 GFLOP/s
+## 1. XᵀX (SYRK, nd² flop) 단일 스레드 처리량 (NEON 이론 최대치와 비교)
+- VECLIB_MAXIMUM_THREADS= 1: XᵀX (n=10000, d=1000) 435.4 GFLOP/s
+- VECLIB_MAXIMUM_THREADS= 4: XᵀX (n=10000, d=1000) 518.8 GFLOP/s
+- VECLIB_MAXIMUM_THREADS=10: XᵀX (n=10000, d=1000) 512.8 GFLOP/s
 - 비교: NEON FP64 한 코어 이론 최대 = 16 flop/cycle × 클럭(≤ 4.6 GHz 가정) ≈ 74 GFLOP/s
 
 ## 2. np.linalg.solve: tracemalloc 최대값 대 실제 RSS 증가

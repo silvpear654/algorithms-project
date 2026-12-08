@@ -29,15 +29,15 @@ def run_py(code, env_extra=None):                      # 새 파이썬 프로세
                           capture_output=True, text=True, check=True).stdout.strip()
 
 
-# ------------------------------------------------------------ 1. GEMM이 행렬 유닛(SME)을 쓰는가
+# ------------------------------------------------------------ 1. XᵀX(SYRK)가 행렬 유닛(SME)을 쓰는가
 def check_sme():
-    log("## 1. GEMM 단일 스레드 처리량 (NEON 이론 최대치와 비교)")
+    log("## 1. XᵀX (SYRK, nd² flop) 단일 스레드 처리량 (NEON 이론 최대치와 비교)")
     code = """
     import time, numpy as np
     X = np.random.default_rng(0).standard_normal((10000, 1000))
     X.T @ X                                            # 워밍업
     t0 = time.perf_counter(); [X.T @ X for _ in range(5)]; t = (time.perf_counter() - t0) / 5
-    print(f"{2 * 10000 * 1000**2 / t / 1e9:.1f}")     # GFLOP/s
+    print(f"{10000 * 1000**2 / t / 1e9:.1f}")         # GFLOP/s (SYRK: nd² flop)
     """
     for th in ["1", "4", "10"]:                        # BLAS 스레드 수 제한 (Accelerate: VECLIB_MAXIMUM_THREADS)
         g = run_py(code, {"VECLIB_MAXIMUM_THREADS": th})

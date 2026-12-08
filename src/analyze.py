@@ -1,7 +1,7 @@
 """results/exp*.csv를 읽어 그래프(results/figures/*.png)와 요약표(results/summary.md)를 만든다.
 
 사용법: python src/analyze.py
-추가로 수렴 곡선(반복별 상대 잔차)과 BLAS 처리량(GEMM 대 GEMV)을 직접 측정해 그린다.
+추가로 수렴 곡선(반복별 상대 잔차)과 BLAS 처리량(XᵀX의 SYRK 대 Xᵀ(Xp)의 GEMV)을 직접 측정해 그린다.
 """
 import csv                                             # CSV 읽기
 import os                                              # 경로
@@ -112,8 +112,8 @@ for m in ("normal_eq", "cg"):
     ax.errorbar(allD, [pick(m, d)["t"] for d in allD], yerr=[pick(m, d)["ts"] for d in allD],
                 marker="o", color=COLORS[m], label=LABELS[m], capsize=3)
 ax.plot(ds, [A1[("gd", d)]["t"] for d in ds], marker="o", color=COLORS["gd"], label="GD (Exp1)")
-ax.axvline(168, color="gray", ls=":", lw=1)
-ax.text(180, 0.8, "flop theory\nd≈2K≈168", fontsize=8, color="gray", transform=ax.get_xaxis_transform())
+ax.axvline(336, color="gray", ls=":", lw=1)                # XᵀX는 SYRK(nd² flop) → nd² = 4ndK → d = 4K
+ax.text(355, 0.8, "flop theory\nd≈4K≈336", fontsize=8, color="gray", transform=ax.get_xaxis_transform())
 ax.set(xscale="log", yscale="log", xlabel="d (features)", ylabel="time [s]",
        title="Exp1+5: crossover (n=10000, κ=100)")
 ax.legend()
@@ -257,9 +257,10 @@ ax[1].set(yscale="log", xlabel="iteration", ylabel="relative residual", title="C
 ax[1].legend()
 fig.tight_layout(); fig.savefig(os.path.join(FIG, "exp4_convergence.png"), dpi=200); plt.close(fig)
 
-# ------------------------------------------------------------ BLAS 처리량: GEMM 대 GEMV
+# ------------------------------------------------------------ BLAS 처리량: SYRK 대 GEMV
+# NumPy는 X.T @ X를 대칭 전용 SYRK로 계산한다 (삼각형 절반만) → 실제 연산량 nd²
 md.append("### BLAS 처리량 (n=10000)\n")
-md.append("| d | XᵀX (GEMM) GFLOP/s | Xᵀ(Xp) (GEMV 2번) GFLOP/s | 비율 |")
+md.append("| d | XᵀX (SYRK) GFLOP/s | Xᵀ(Xp) (GEMV 2번) GFLOP/s | 비율 |")
 md.append("|---|---|---|---|")
 thr = []
 for d in [50, 100, 200, 500, 1000, 2000]:
@@ -267,13 +268,13 @@ for d in [50, 100, 200, 500, 1000, 2000]:
     p = np.ones(d)
     t0 = time.perf_counter(); [X.T @ X for _ in range(3)]; tg = (time.perf_counter() - t0) / 3
     t0 = time.perf_counter(); [X.T @ (X @ p) for _ in range(50)]; tv = (time.perf_counter() - t0) / 50
-    gemm = 2 * 10000 * d * d / tg / 1e9                # XᵀX: 2nd² flop
+    gemm = 10000 * d * d / tg / 1e9                    # XᵀX (SYRK): nd² flop
     gemv = 4 * 10000 * d / tv / 1e9                    # Xᵀ(Xp): 4nd flop
     thr.append((d, gemm, gemv))
     md.append(f"| {d} | {gemm:.0f} | {gemv:.1f} | {gemm/gemv:.0f}× |")
 md.append("")
 fig, ax = plt.subplots(figsize=(5.5, 3.6))
-ax.plot([t[0] for t in thr], [t[1] for t in thr], "o-", color=COLORS["normal_eq"], label="XᵀX (matrix-matrix)")
+ax.plot([t[0] for t in thr], [t[1] for t in thr], "o-", color=COLORS["normal_eq"], label="XᵀX (SYRK, matrix-matrix)")
 ax.plot([t[0] for t in thr], [t[2] for t in thr], "o-", color=COLORS["cg"], label="Xᵀ(Xp) (matrix-vector)")
 ax.set(xscale="log", yscale="log", xlabel="d", ylabel="GFLOP/s", title="BLAS throughput (n=10000)")
 ax.legend()

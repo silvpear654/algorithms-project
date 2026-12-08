@@ -10,12 +10,15 @@ import numpy as np                                     # 행렬 연산 라이브
 def rel_residual(X, y, theta):                         # 공통 품질 지표: 상대 잔차
     b = X.T @ y                                        # b = Xᵀy
     r = b - X.T @ (X @ theta)                          # r = Xᵀy − XᵀXθ (XᵀX를 만들지 않음)
-    return np.linalg.norm(r) / np.linalg.norm(b)       # ‖r‖ / ‖Xᵀy‖
+    b_norm = np.linalg.norm(b)
+    if b_norm == 0:                                    # Xᵀy = 0이면 해는 θ = 0 → 잔차 노름 그대로
+        return np.linalg.norm(r)
+    return np.linalg.norm(r) / b_norm                  # ‖r‖ / ‖Xᵀy‖
 
 
 # ---------------------------------------------------------------- ① 정규방정식
 def normal_eq(X, y):                                   # 직접법
-    A = X.T @ X                                        # d×d, 약 n·d² 연산, 메모리 d²
+    A = X.T @ X                                        # d×d, NumPy는 대칭 전용 SYRK 호출 → 약 n·d² flop, 메모리 d²
     b = X.T @ y                                        # 길이 d, 약 n·d 연산
     theta = np.linalg.solve(A, b)                      # LU 분해로 풀기, 약 (2/3)d³
     return theta, 1                                    # 반복 없음 → 1로 기록
@@ -39,6 +42,8 @@ def gradient_descent(X, y, tol=1e-8, max_iter=10**6, eta_scale=1.0):
     b = X.T @ y                                        # Xᵀy
     b_norm = np.linalg.norm(b)                         # ‖Xᵀy‖
     theta = np.zeros(d)                                # θ₀ = 0
+    if b_norm == 0:                                    # Xᵀy = 0이면 θ = 0이 정확한 해
+        return theta, 1
     for k in range(1, max_iter + 1):                   # 반복
         r = b - X.T @ (X @ theta)                      # r = −n∇f(θ), 약 2nd
         res = np.linalg.norm(r) / b_norm               # 상대 잔차
@@ -57,6 +62,8 @@ def conjugate_gradient(X, y, tol=1e-8, max_iter=None):  # A = XᵀX를 만들지
     b = X.T @ y                                        # b = Xᵀy
     b_norm = np.linalg.norm(b)                         # ‖b‖
     theta = np.zeros(d)                                # θ₀ = 0
+    if b_norm == 0:                                    # Xᵀy = 0이면 θ = 0이 정확한 해 (0/0 방지)
+        return theta, 0
     r = b.copy()                                       # r₀ = b − A·0 = b
     p = r.copy()                                       # p₀ = r₀
     rs_old = r @ r                                     # r₀ᵀr₀
